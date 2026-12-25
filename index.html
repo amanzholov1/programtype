@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101216" />
+    <title>programtype</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23101216'/><rect x='19' y='7' width='3' height='18' rx='1.5' fill='%237ee2b8'/><path d='M13 10l-5 6 5 6' stroke='%23dfe2e8' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="top" id="top">
+        <a class="logo" href="#" id="logo" aria-label="programtype">
+          <span class="logo-mark">&lt;<span class="logo-caret"></span></span>
+          <span class="logo-text">program<b>type</b></span>
+        </a>
+
+        <nav class="bar" id="bar">
+          <div class="group" id="langs"></div>
+          <span class="sep"></span>
+          <div class="group" id="levels"></div>
+          <span class="sep"></span>
+          <div class="group">
+            <button class="tog" id="tog-comments" title="skip comments while typing">comments</button>
+            <button class="tog" id="tog-strict" title="wrong key does not move the caret">strict</button>
+          </div>
+        </nav>
+
+        <div class="icons">
+          <button class="icon" id="btn-stats" title="stats" aria-label="stats">
+            <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
+          </button>
+          <button class="icon" id="btn-settings" title="settings" aria-label="settings">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <section class="test" id="test">
+          <div class="meta">
+            <button class="snippet-btn" id="snippet-btn" title="choose snippet (esc)">
+              <span class="snippet-lang" id="snippet-lang"></span>
+              <span class="snippet-title" id="snippet-title"></span>
+              <span class="snippet-level" id="snippet-level"></span>
+              <svg viewBox="0 0 24 24" class="chev"><path d="M6 9l6 6 6-6" /></svg>
+            </button>
+            <div class="live" id="live">
+              <span><b id="live-wpm">0</b> wpm</span>
+              <span><b id="live-acc">100</b>%</span>
+              <span><b id="live-time">0:00</b></span>
+            </div>
+          </div>
+
+          <div class="editor" id="editor">
+            <div class="viewport" id="viewport">
+              <div class="inner" id="inner">
+                <div class="code" id="code"></div>
+                <div class="caret" id="caret"></div>
+              </div>
+            </div>
+            <div class="blur-hint" id="blur-hint">click here or press any key to focus</div>
+          </div>
+          <div class="progress"><div class="progress-fill" id="progress"></div></div>
+        </section>
+
+        <section class="result" id="result" hidden></section>
+      </main>
+
+      <footer class="foot" id="foot">
+        <div class="keys">
+          <span><kbd>tab</kbd> restart</span>
+          <span><kbd>shift</kbd> + <kbd>enter</kbd> next snippet</span>
+          <span><kbd>esc</kbd> snippets</span>
+          <span><kbd>ctrl</kbd> + <kbd>⌫</kbd> delete word</span>
+        </div>
+      </footer>
+    </div>
+    <div id="modal-root"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
