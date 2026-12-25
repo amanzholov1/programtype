@@ -44,6 +44,8 @@ button {
 #app {
   min-height: 100%;
   display: grid;
+  /* minmax(0, …): long code lines must not widen the page */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
   max-width: 1440px;
   margin: 0 auto;
@@ -158,6 +160,8 @@ button {
 
 main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   align-content: center;
   padding: 24px 0;
 }
@@ -812,12 +816,6 @@ body.focus .snippet-btn {
   100% { background: transparent; }
 }
 
-@media (max-width: 860px) {
-  #app { padding: 18px; }
-  .bar { display: none; }
-  .result { grid-template-columns: 1fr; }
-  .stat-grid { grid-template-columns: repeat(2, 1fr); }
-}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -1220,4 +1218,105 @@ body.focus .replaying .snippet-btn {
 .pick.cmd .hint {
   font-size: 12px;
   color: var(--sub);
+}
+
+/* ---------- hidden input for touch keyboards ---------- */
+
+.ime {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+  overflow: hidden;
+  caret-color: transparent;
+  /* 16px stops iOS from zooming the page when the field gets focus */
+  font-size: 16px;
+  pointer-events: none;
+}
+
+.touch-bar {
+  display: none;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+.touch-bar button {
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--sub);
+  font-size: 14px;
+}
+.touch-bar button:active {
+  color: var(--text);
+  transform: scale(0.97);
+}
+
+/* phones and tablets: no keyboard shortcuts to show, buttons instead */
+@media (pointer: coarse) {
+  .foot { display: none; }
+  .touch-bar { display: flex; }
+  .key:hover { transform: none; }
+}
+
+/* ---------- narrow screens ---------- */
+
+@media (max-width: 860px) {
+  #app {
+    padding: 14px 14px 10px;
+  }
+  .keys { gap: 6px 18px; }
+  .top {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+  .logo { font-size: 19px; }
+  /* the bar stays usable: it scrolls sideways instead of disappearing */
+  .bar {
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .bar::-webkit-scrollbar { display: none; }
+  .bar .group { flex: none; }
+  .icon { width: 40px; height: 40px; }
+  main {
+    align-content: start;
+    padding: 14px 0;
+  }
+  .meta {
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin-bottom: 12px;
+  }
+  .targets,
+  .replay-badge { margin: 0; }
+  .live { gap: 14px; }
+  .live b { font-size: 18px; }
+
+  .result { grid-template-columns: 1fr; gap: 14px; }
+  .big { grid-auto-flow: column; justify-content: start; gap: 32px; }
+  .big .value { font-size: 44px; }
+  .stats-row { gap: 12px 28px; }
+  .stat .value { font-size: 20px; }
+  .actions { flex-wrap: wrap; }
+
+  .overlay { padding-top: 4vh; }
+  .modal, .modal.wide { width: calc(100vw - 20px); max-height: 88vh; }
+  .set-row { grid-template-columns: 1fr; gap: 8px; padding: 10px 12px; }
+  .stat-grid { grid-template-columns: repeat(2, 1fr); }
+  .hist td, .hist th { padding: 6px 8px; }
+  .kb { --u: calc((100vw - 72px) / 14); gap: 3px; padding: 6px 6px 10px; }
+  .kb-row { gap: 3px; }
+  .key { border-radius: 5px; font-size: 11px; }
+  .key .sh, .key .kv { display: none; }
+  .klists { grid-template-columns: repeat(2, 1fr); }
+  .pchart { width: calc(100% - 12px); margin: 0 6px; }
 }

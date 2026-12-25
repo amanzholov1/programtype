@@ -7,6 +7,7 @@ the hot path (one keystroke → DOM update) must stay allocation-light and layou
 ## Commands
 
 - `npm run dev` — dev server on :5173
+- `npm run dev:phone` — same, reachable from other devices on the LAN (to test on a phone)
 - `npm test` — vitest (engine, tokenizer, snippet parsing)
 - `npm run build` — `tsc --noEmit` + vite build
 - `npm run check:snippets [go|python|sql]` — proves every snippet is valid code:
@@ -59,6 +60,11 @@ the hot path (one keystroke → DOM update) must stay allocation-light and layou
   `data-i18n` / `data-i18n-title`. ru and kk are typed `Record<Key, string>`, so a missing
   translation is a compile error. Code, snippet titles and key names are never translated.
 - Wide lines (big fonts) scroll horizontally with the caret (`TypingView.sx`).
+- Touch: `src/ime.ts` reads on-screen keyboards from a hidden textarea by diffing each `input`
+  event (Android sends keydown as "Unidentified"; IME composition is respected). Keys with a
+  real keydown are handled + preventDefault-ed there, so nothing is typed twice. On phones
+  (<640px) font size / lines are capped via `effective()` without touching saved settings;
+  `.touch-bar` buttons replace tab / esc / shift+enter.
 
 ## Snippet rules
 

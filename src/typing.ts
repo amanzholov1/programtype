@@ -166,6 +166,23 @@ export class TypingView {
     return true;
   }
 
+  /** Whether typed input would be accepted right now. */
+  get accepting() {
+    return !!this.engine && !this.engine.done && !this.replaying;
+  }
+
+  /** Input from the touch keyboard (see ime.ts). */
+  typeChar(c: string) {
+    if (!this.accepting) return;
+    if (c.charCodeAt(0) > 127 && /\p{L}/u.test(c)) this.onForeignLayout();
+    this.apply(c, performance.now(), true);
+  }
+
+  typeBackspace(word: boolean) {
+    if (!this.accepting) return;
+    this.apply(word ? WORD_BACKSPACE : BACKSPACE, performance.now(), true);
+  }
+
   /** Applies one input (from the keyboard or a replay) and updates the DOM. */
   private apply(k: string, now: number, live: boolean) {
     const eng = this.engine;

@@ -42,6 +42,7 @@ const en = {
   "foot.deleteWord": "delete word",
   "test.choose": "choose snippet (esc)",
   "test.focus": "click here or press any key to focus",
+  "test.tap": "tap here to start typing",
   "test.replay": "replay · any key to stop",
   "toast.layout": "non-latin keyboard layout: switch to <b>EN</b>",
 
@@ -219,6 +220,7 @@ const ru: Record<Key, string> = {
   "foot.deleteWord": "стереть слово",
   "test.choose": "выбрать сниппет (esc)",
   "test.focus": "кликни сюда или нажми любую клавишу",
+  "test.tap": "нажми сюда, чтобы начать печатать",
   "test.replay": "повтор · любая клавиша, чтобы остановить",
   "toast.layout": "раскладка не латинская: переключись на <b>EN</b>",
 
@@ -388,6 +390,7 @@ const kk: Record<Key, string> = {
   "foot.deleteWord": "сөзді өшіру",
   "test.choose": "сниппет таңдау (esc)",
   "test.focus": "осында бас немесе кез келген пернені бас",
+  "test.tap": "теруді бастау үшін осында бас",
   "test.replay": "қайталау · тоқтату үшін кез келген перне",
   "toast.layout": "пернетақта латын емес: <b>EN</b> тіліне ауыстыр",
 

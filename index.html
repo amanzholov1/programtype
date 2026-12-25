@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#101216" />
     <title>programtype</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23101216'/><rect x='19' y='7' width='3' height='18' rx='1.5' fill='%237ee2b8'/><path d='M13 10l-5 6 5 6' stroke='%23dfe2e8' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>" />
@@ -70,8 +70,16 @@
               </div>
             </div>
             <div class="blur-hint" id="blur-hint" data-i18n="test.focus"></div>
+            <!-- receives touch-keyboard input; see src/ime.ts -->
+            <textarea id="ime" class="ime" autocapitalize="off" autocomplete="off" autocorrect="off"
+              spellcheck="false" enterkeyhint="enter" aria-label="typing input"></textarea>
           </div>
           <div class="progress"><div class="progress-fill" id="progress"></div></div>
+          <div class="touch-bar" id="touch-bar">
+            <button data-touch="restart">↻ <span data-i18n="foot.restart"></span></button>
+            <button data-touch="next">→ <span data-i18n="foot.next"></span></button>
+            <button data-touch="pick">☰ <span data-i18n="foot.snippets"></span></button>
+          </div>
         </section>
 
         <section class="result" id="result" hidden></section>

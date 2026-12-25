@@ -23,6 +23,7 @@ import { computeResult, type Result } from "./stats";
 import { bestFor, loadSettings, saveResult, saveSettings, type Mode, type Settings } from "./storage";
 import { openStats } from "./statsview";
 import { applyTheme, THEMES } from "./themes";
+import { isTouch, setupIme } from "./ime";
 import { TypingView } from "./typing";
 import { activeModal, levelDots, openPalette, openPicker, openSettings, renderResult, type Command } from "./ui";
 
@@ -30,7 +31,12 @@ const $ = (id: string) => document.getElementById(id)!;
 
 let settings: Settings = loadSettings();
 const snippets = allSnippets();
-const view = new TypingView(() => settings);
+// Phones: the code has to fit above the on-screen keyboard, so cap size and
+// line count there. The saved desktop settings are left untouched.
+const narrow = () => matchMedia("(max-width: 640px)").matches;
+const effective = (): Settings =>
+  narrow() ? { ...settings, fontSize: Math.min(settings.fontSize, 15), lines: Math.min(settings.lines, 9) } : settings;
+const view = new TypingView(effective);
 let current: Snippet;
 let showingResult = false;
 const recent: string[] = [];
@@ -58,8 +64,9 @@ const WEAK_MIN_STROKES = 300;
 function applyVisualSettings() {
   applyTheme(settings.theme);
   const root = document.documentElement.style;
-  root.setProperty("--fs", `${settings.fontSize}px`);
-  root.setProperty("--lines", String(settings.lines));
+  const eff = effective();
+  root.setProperty("--fs", `${eff.fontSize}px`);
+  root.setProperty("--lines", String(eff.lines));
   document.documentElement.style.colorScheme = settings.theme === "paper" ? "light" : "dark";
   document.body.classList.toggle("zen", settings.zen);
 }
@@ -103,6 +110,7 @@ function applyLanguage() {
     renderTargets();
   }
   if (showingResult) showResult();
+  touchHint();
 }
 
 /* ---------- top bar ---------- */
@@ -504,9 +512,51 @@ window.addEventListener("mousemove", (e) => {
   my = e.clientY;
 });
 
-window.addEventListener("blur", () => $("editor").classList.add("blurred"));
-window.addEventListener("focus", () => $("editor").classList.remove("blurred"));
-$("editor").addEventListener("click", () => $("editor").classList.remove("blurred"));
+/* ---------- touch devices ---------- */
+
+const ime = $("ime") as HTMLTextAreaElement;
+setupIme(ime, {
+  char: (c) => view.typeChar(c),
+  backspace: (word) => view.typeBackspace(word),
+  active: () => !showingResult && !activeModal() && view.accepting,
+});
+const focusIme = () => ime.focus({ preventScroll: true });
+
+// On touch the editor is "blurred" until the hidden field has focus,
+// because only then is the keyboard open.
+const touchHint = () => {
+  if (!isTouch()) return;
+  $("blur-hint").textContent = t("test.tap");
+  $("editor").classList.toggle("blurred", document.activeElement !== ime);
+};
+ime.addEventListener("focus", () => {
+  touchHint();
+  // keep the code visible above the keyboard once it slides in
+  if (isTouch()) setTimeout(() => $("editor").scrollIntoView({ block: "start", behavior: "smooth" }), 250);
+});
+ime.addEventListener("blur", touchHint);
+
+$("touch-bar").addEventListener("click", (e) => {
+  const act = (e.target as HTMLElement).closest<HTMLElement>("[data-touch]")?.dataset.touch;
+  const hadKeyboard = document.activeElement === ime;
+  if (act === "restart") restart();
+  else if (act === "next") next();
+  else if (act === "pick") return pick();
+  if (hadKeyboard) focusIme(); // still inside the tap gesture: keyboard stays open
+});
+
+// focus mode hides the header; with no mouse, any touch outside the code
+// brings it back
+window.addEventListener("pointerdown", (e) => {
+  if (e.pointerType !== "mouse" && !(e.target as HTMLElement).closest("#editor")) view.leaveFocus();
+});
+
+window.addEventListener("blur", () => !isTouch() && $("editor").classList.add("blurred"));
+window.addEventListener("focus", () => !isTouch() && $("editor").classList.remove("blurred"));
+$("editor").addEventListener("click", () => {
+  $("editor").classList.remove("blurred");
+  focusIme();
+});
 
 /* ---------- boot ---------- */
 
@@ -527,11 +577,21 @@ const last = settings.lastSnippet ? fits(findUnit(settings.lastSnippet)) : undef
 // load it explicitly, otherwise the char width is measured on a fallback.
 applyFont(settings.font).then(() => {
   load(fromHash ?? last ?? randomUnit());
-  if (!document.hasFocus()) $("editor").classList.add("blurred");
+  if (isTouch()) touchHint();
+  else if (!document.hasFocus()) $("editor").classList.add("blurred");
 });
 document.fonts.addEventListener("loadingdone", () => current && view.relayout());
 let resizeRaf = 0;
+let wasNarrow = narrow();
 window.addEventListener("resize", () => {
   cancelAnimationFrame(resizeRaf);
-  resizeRaf = requestAnimationFrame(() => current && view.relayout());
+  resizeRaf = requestAnimationFrame(() => {
+    if (narrow() !== wasNarrow) {
+      // crossed the phone breakpoint (rotation): size limits changed
+      wasNarrow = narrow();
+      applyVisualSettings();
+      if (current && !showingResult) return load(current);
+    }
+    if (current) view.relayout();
+  });
 });
