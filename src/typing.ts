@@ -49,6 +49,7 @@ export class TypingView {
   private hereNl: HTMLElement | null = null;
   private ticker = 0;
   private idleTimer = 0;
+  private idle = true;
 
   private code = $("code");
   private inner = $("inner");
@@ -112,6 +113,7 @@ export class TypingView {
     this.rows = Array.from(this.code.querySelectorAll<HTMLElement>(".row"));
 
     this.caret.className = `caret idle ${s.caret}${s.smoothCaret ? " smooth" : ""}`;
+    this.idle = true;
     this.curRow = -1;
     this.hereNl = null;
     this.measure();
@@ -172,10 +174,17 @@ export class TypingView {
       el.classList.add("flash");
     }
 
-    this.caret.classList.remove("idle");
+    // classList.add on an existing class still invalidates style, so guard it
+    if (this.idle) {
+      this.caret.classList.remove("idle");
+      this.idle = false;
+    }
     clearTimeout(this.idleTimer);
-    this.idleTimer = window.setTimeout(() => this.caret.classList.add("idle"), 700);
-    document.body.classList.add("focus");
+    this.idleTimer = window.setTimeout(() => {
+      this.caret.classList.add("idle");
+      this.idle = true;
+    }, 700);
+    if (!document.body.classList.contains("focus")) document.body.classList.add("focus");
 
     this.place(true);
     if (eng.done) this.finish();
@@ -218,7 +227,7 @@ export class TypingView {
     const x = this.gutter + col * this.cw;
     const y = line * this.lh;
 
-    this.caret.classList.toggle("hidden", e.done);
+    if (e.done) this.caret.classList.add("hidden");
     if (!animate) this.caret.classList.remove("smooth");
     this.caret.style.transform = `translate(${x}px, ${y}px)`;
     if (!animate && this.settings().smoothCaret) {
@@ -246,6 +255,6 @@ export class TypingView {
       this.hereNl?.classList.add("here");
     }
 
-    this.progress.style.width = `${(this.before[pos] / Math.max(1, e.typeable)) * 100}%`;
+    this.progress.style.transform = `scaleX(${this.before[pos] / Math.max(1, e.typeable)})`;
   }
 }

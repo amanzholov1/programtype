@@ -50,10 +50,15 @@ export function buildSkipMask(text: string, toks: Uint8Array, skipComments: bool
     let j = lineEnd - 1;
     while (j >= i && (text[j] === " " || skip[j])) skip[j--] = 1;
 
-    // a line with nothing to type swallows its own newline
-    if (i >= lineEnd && lineEnd < n) skip[lineEnd] = 1;
+    // A comment-only line swallows its own newline. A truly empty line
+    // keeps it: blank lines need their own Enter, like in an editor.
+    if (i >= lineEnd && lineEnd > lineStart && lineEnd < n) skip[lineEnd] = 1;
     lineStart = lineEnd + 1;
   }
+  // nothing to type before the first real char (e.g. a leading comment block)
+  let first = 0;
+  while (first < n && (skip[first] || text[first] === "\n")) first++;
+  for (let k = 0; k < first; k++) skip[k] = 1;
   // nothing to type after the last real char: skip the tail entirely
   let last = n - 1;
   while (last >= 0 && (skip[last] || text[last] === "\n")) last--;

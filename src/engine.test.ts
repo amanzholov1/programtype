@@ -19,10 +19,26 @@ describe("engine", () => {
     expect(e.strokes.every((s) => s.ok)).toBe(true);
   });
 
-  it("skips comments, blank lines and the whitespace around comments", () => {
-    const e = make("// head\na := 1 // note\n\n// mid\nb := 2");
+  it("skips comment lines and the whitespace around comments", () => {
+    const e = make("// head\n\na := 1 // note\n// mid\nb := 2");
     expect(e.typeable).toBe("a := 1\nb := 2".length);
     typeAll(e, "a := 1\nb := 2");
+    expect(e.done).toBe(true);
+  });
+
+  it("requires an Enter for every blank line", () => {
+    const e = make("a\n\n\n    b");
+    typeAll(e, "a\n");
+    expect(e.pos).toBe(2); // sitting on the first blank line
+    e.input("b", 10); // typing ahead is an error, caret stays
+    expect(e.pos).toBe(2);
+    typeAll(e, "\n\nb");
+    expect(e.done).toBe(true);
+  });
+
+  it("blank line next to a skipped comment line still needs Enter", () => {
+    const e = make("a\n// c\n\nb");
+    typeAll(e, "a\n\nb");
     expect(e.done).toBe(true);
   });
 

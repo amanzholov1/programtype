@@ -239,11 +239,33 @@ main {
   position: relative;
   height: calc(var(--fs) * var(--lh) * var(--lines));
   overflow: hidden;
-  mask-image: linear-gradient(to bottom, transparent 0, #000 calc(var(--fs) * 1.2), #000 calc(100% - var(--fs) * 1.8), transparent 100%);
+  contain: strict;
   transition: filter 0.25s ease, opacity 0.25s ease;
 }
-.viewport.top-edge {
-  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - var(--fs) * 1.8), transparent 100%);
+/* fades at the edges: overlays instead of mask-image, which would force
+   the whole code area to re-raster on every keystroke */
+.viewport::before,
+.viewport::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.viewport::before {
+  top: 0;
+  height: calc(var(--fs) * 1.2);
+  background: linear-gradient(var(--bg), transparent);
+  transition: opacity 0.2s ease;
+}
+.viewport::after {
+  bottom: 0;
+  height: calc(var(--fs) * 1.8);
+  background: linear-gradient(transparent, var(--bg));
+}
+.viewport.top-edge::before {
+  opacity: 0;
 }
 
 .inner {
@@ -261,6 +283,7 @@ main {
 .row {
   display: flex;
   height: calc(var(--fs) * var(--lh));
+  contain: layout style;
 }
 .ln {
   flex: none;
@@ -280,10 +303,7 @@ main {
   display: none;
 }
 
-/* characters */
-.c {
-  transition: opacity 0.12s ease, color 0.12s ease;
-}
+/* characters: no transitions, feedback must be instant */
 .t0 { color: var(--text); }
 .t1 { color: var(--kw); }
 .t2 { color: var(--type); }
@@ -352,10 +372,11 @@ main {
   border-radius: 2px;
   background: var(--accent);
   pointer-events: none;
+  z-index: 2;
   will-change: transform;
 }
 .caret.smooth {
-  transition: transform 0.095s var(--ease), width 0.1s ease;
+  transition: transform 0.05s linear;
 }
 .caret.idle {
   animation: blink 1s steps(1) infinite;
@@ -401,10 +422,11 @@ main {
 }
 .progress-fill {
   height: 100%;
-  width: 0;
   background: var(--accent);
-  border-radius: 3px;
-  transition: width 0.2s var(--ease);
+  transform: scaleX(0);
+  transform-origin: left;
+  will-change: transform;
+  transition: transform 0.2s var(--ease);
 }
 
 /* ---------- result ---------- */
