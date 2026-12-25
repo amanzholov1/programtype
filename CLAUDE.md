@@ -17,6 +17,13 @@ the hot path (one keystroke → DOM update) must stay allocation-light and layou
   `scripts/sql-fixture.sql` inside a `postgres:17-alpine` container (needs Docker).
   Also enforces max 80 columns (tabs count as 4).
 
+## Deploy
+
+Live at https://amanzholov1.github.io/programtype/ (repo amanzholov1/programtype, public).
+Every push to `main` runs `.github/workflows/deploy.yml`: typecheck + tests, snippet checks
+(go, python, SQL in Postgres), build with `BASE=/programtype/`, deploy to GitHub Pages.
+A failing check blocks the deploy. Commits use the GitHub noreply email (repo-local git config).
+
 ## Layout
 
 - `snippets/{go,python,sql}/NN-name.{go,py,sql}` — the content. Loaded with
