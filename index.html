@@ -19,20 +19,25 @@
           <div class="group" id="langs"></div>
           <span class="sep"></span>
           <div class="group" id="levels"></div>
+          <div class="group" id="drills" hidden></div>
           <span class="sep"></span>
           <div class="group" id="modes"></div>
           <span class="sep"></span>
           <div class="group">
-            <button class="tog" id="tog-comments" title="skip comments while typing">comments</button>
-            <button class="tog" id="tog-strict" title="wrong key does not move the caret">strict</button>
+            <button class="tog" id="tog-comments" data-i18n="bar.comments">comments</button>
+            <button class="tog" id="tog-strict" data-i18n="bar.strict" data-i18n-title="bar.strictHint">strict</button>
+            <button class="tog" id="tog-case" hidden>SELECT</button>
           </div>
         </nav>
 
         <div class="icons">
-          <button class="icon" id="btn-stats" title="stats" aria-label="stats">
+          <button class="icon" id="btn-palette" data-i18n-title="icon.commands" aria-label="commands">
+            <svg viewBox="0 0 24 24"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 0 0 0-6z" /></svg>
+          </button>
+          <button class="icon" id="btn-stats" data-i18n-title="icon.stats" aria-label="stats">
             <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
           </button>
-          <button class="icon" id="btn-settings" title="settings" aria-label="settings">
+          <button class="icon" id="btn-settings" data-i18n-title="icon.settings" aria-label="settings">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
           </button>
         </div>
@@ -41,13 +46,14 @@
       <main>
         <section class="test" id="test">
           <div class="meta">
-            <button class="snippet-btn" id="snippet-btn" title="choose snippet (esc)">
+            <button class="snippet-btn" id="snippet-btn" data-i18n-title="test.choose">
               <span class="snippet-lang" id="snippet-lang"></span>
               <span class="snippet-title" id="snippet-title"></span>
               <span class="snippet-part" id="snippet-part"></span>
               <span class="snippet-level" id="snippet-level"></span>
               <svg viewBox="0 0 24 24" class="chev"><path d="M6 9l6 6 6-6" /></svg>
             </button>
+            <div class="replay-badge" id="replay-badge" data-i18n="test.replay"></div>
             <div class="targets" id="targets" hidden></div>
             <div class="live" id="live">
               <span><b id="live-wpm">0</b> wpm</span>
@@ -63,7 +69,7 @@
                 <div class="caret" id="caret"></div>
               </div>
             </div>
-            <div class="blur-hint" id="blur-hint">click here or press any key to focus</div>
+            <div class="blur-hint" id="blur-hint" data-i18n="test.focus"></div>
           </div>
           <div class="progress"><div class="progress-fill" id="progress"></div></div>
         </section>
@@ -73,14 +79,16 @@
 
       <footer class="foot" id="foot">
         <div class="keys">
-          <span><kbd>tab</kbd> restart</span>
-          <span><kbd>shift</kbd> + <kbd>enter</kbd> next snippet</span>
-          <span><kbd>esc</kbd> snippets</span>
-          <span><kbd>ctrl</kbd> + <kbd>⌫</kbd> delete word</span>
+          <span><kbd>tab</kbd> <span data-i18n="foot.restart"></span></span>
+          <span><kbd>shift</kbd> + <kbd>enter</kbd> <span data-i18n="foot.next"></span></span>
+          <span><kbd>esc</kbd> <span data-i18n="foot.snippets"></span></span>
+          <span><kbd>ctrl</kbd> + <kbd>k</kbd> <span data-i18n="foot.commands"></span></span>
+          <span><kbd>ctrl</kbd> + <kbd>⌫</kbd> <span data-i18n="foot.deleteWord"></span></span>
         </div>
       </footer>
     </div>
     <div id="modal-root"></div>
+    <div class="toast" id="toast" role="status"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

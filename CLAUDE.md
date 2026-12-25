@@ -22,7 +22,10 @@ the hot path (one keystroke → DOM update) must stay allocation-light and layou
   `NN-` prefix only orders files; id is `lang/name`.
 - `src/engine.ts` — pure typing state machine. Skip mask = chars the caret jumps over
   (indentation, blank lines, optionally comments + whitespace around them).
-  Rules: only Enter leaves a line; Enter mid-line never advances; strict mode blocks on errors.
+  Rules: only Enter leaves a line; Enter mid-line never advances. A wrong key is inserted as an
+  "extra" in front of the expected char (line shifts right, max 12); while extras are pending
+  every key is an extra (`cascade` stroke, ignored by key stats) until backspaced.
+  Strict mode never inserts: the wrong key only flashes.
 - `src/highlight.ts` — tiny per-language regex tokenizer → one token kind per char.
 - `src/typing.ts` — renders spans once per snippet, then only re-classes changed spans.
   Caret/scroll positions are arithmetic (col × char width, line × line height); never read
@@ -34,12 +37,28 @@ the hot path (one keystroke → DOM update) must stay allocation-light and layou
 - `src/keystats.ts` — per-char and per-bigram [tries, misses, ms, timed] from keystrokes
   (gaps > 1.5s ignored). Scorer: 1.0 = your average, smoothed towards the mean. Drives weak mode.
 - Modes (`settings.mode`): file / fragment / weak (top 10 weakest fragments, weighted pick;
-  needs 300 recorded keystrokes first).
+  needs 300 recorded keystrokes first) / drill.
+- `src/drills.ts` — generated symbol / digit drills (code-like tokens), weighted towards weak
+  keys after 300 keystrokes. Drill ids are `drill/<kind>`; results carry `drill: true`.
+  Templates must not produce anything the skip mask hides (e.g. `/* */`): a test checks it.
+- Input is taken literally (`e.key`): a non-latin layout is an error + toast, never remapped.
+- Engine keeps `events` (raw input log) for replays and `wasErr`/`isFixed` for corrected chars. Replays feed `events` back through the
+  same `TypingView.apply` path as live typing.
+- `src/sqlcase.ts` — `settings.sqlCase`: "upper" = SQL exactly as written in the file; "lower"
+  rewrites only keyword/type/const tokens (strings, identifiers untouched). Applied at display
+  time via `codeFor()`, so ids, results and fragments are shared between both cases.
+- CSS animations restart by flipping between `-a`/`-b` classes (no forced reflow).
 - `src/ui.ts` — result screen (SVG chart, trouble keys), picker / settings modals, modal helpers.
 - `src/statsview.ts` — stats modal: overview, progress charts, keyboard heatmap + weak lists.
 - `src/storage.ts` — localStorage: `pt:settings`, `pt:results`, plus `pt:keys` (keystats.ts).
   Runs under 10 strokes or above 300 wpm are not saved.
-- `src/themes.ts` — themes as data, applied as CSS variables.
+- `src/themes.ts` — themes as data, applied as CSS variables (incl. "jetbrains dark").
+- `src/fonts.ts` — selectable monospace fonts (@fontsource), size / line-count option lists.
+  Changing font waits for `document.fonts.load` before re-measuring the char width.
+- `src/i18n.ts` — UI strings in en / ru / kk. `t(key, vars)`; static markup uses
+  `data-i18n` / `data-i18n-title`. ru and kk are typed `Record<Key, string>`, so a missing
+  translation is a compile error. Code, snippet titles and key names are never translated.
+- Wide lines (big fonts) scroll horizontally with the caret (`TypingView.sx`).
 
 ## Snippet rules
 

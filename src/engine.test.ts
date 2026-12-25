@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Engine, St } from "./engine";
+import { Engine, MAX_EXTRAS, St } from "./engine";
 import { tokenize, Tok } from "./highlight";
 import { normalizeCode, parseSnippet } from "./snippets";
 
@@ -30,8 +30,10 @@ describe("engine", () => {
     const e = make("a\n\n\n    b");
     typeAll(e, "a\n");
     expect(e.pos).toBe(2); // sitting on the first blank line
-    e.input("b", 10); // typing ahead is an error, caret stays
+    e.input("b", 10); // typing ahead inserts a wrong char, caret stays
     expect(e.pos).toBe(2);
+    expect(e.extras).toEqual(["b"]);
+    e.backspace(false);
     typeAll(e, "\n\nb");
     expect(e.done).toBe(true);
   });
@@ -47,21 +49,36 @@ describe("engine", () => {
     expect(e.typeable).toBe(6);
   });
 
-  it("marks wrong chars and advances; backspace resets", () => {
+  it("inserts wrong chars in front of the expected one; backspace removes them", () => {
     const e = make("abc");
-    e.input("x", 1);
-    expect(e.state[0]).toBe(St.Err);
+    typeAll(e, "a");
+    e.input("x", 5);
+    e.input("y", 6);
+    expect(e.extras).toEqual(["x", "y"]);
+    expect(e.pos).toBe(1); // still waiting for "b"
+    expect(e.state[1]).toBe(St.Pending);
+    e.backspace(true); // ctrl+backspace clears all pending wrong chars
+    expect(e.extras).toEqual([]);
     expect(e.pos).toBe(1);
-    e.backspace(false);
-    expect(e.state[0]).toBe(St.Pending);
+    e.backspace(false); // then it deletes real chars again
     expect(e.pos).toBe(0);
+  });
+
+  it("caps pending wrong chars and only counts the first as a fresh miss", () => {
+    const e = make("ab");
+    for (let i = 0; i < 20; i++) e.input("z", i + 1);
+    expect(e.extras.length).toBe(MAX_EXTRAS);
+    expect(e.strokes.filter((s) => !s.ok && !s.cascade).length).toBe(1);
   });
 
   it("never leaves a line early and never skips enter", () => {
     const e = make("ab\ncd");
     typeAll(e, "ab");
-    e.input("c", 3); // expected newline
+    e.input("c", 3); // expected newline: inserted before it, caret stays
     expect(e.pos).toBe(2);
+    e.input("\n", 4); // Enter is refused while a wrong char is pending
+    expect(e.pos).toBe(2);
+    e.backspace(false);
     e.input("\n", 4);
     expect(e.pos).toBe(3);
     e.input("\n", 5); // enter mid-line
@@ -93,10 +110,15 @@ describe("engine", () => {
     expect(e.done).toBe(true);
   });
 
-  it("tracks correct count", () => {
+  it("tracks correct count and fixes", () => {
     const e = make("abcd");
-    typeAll(e, "abxd");
-    expect(e.correct).toBe(3);
+    typeAll(e, "abx");
+    e.backspace(false);
+    typeAll(e, "cd");
+    expect(e.correct).toBe(4);
+    expect(e.isFixed(2)).toBe(true);
+    expect(e.isFixed(1)).toBe(false);
+    expect(e.done).toBe(true);
   });
 });
 

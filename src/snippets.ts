@@ -11,13 +11,14 @@ export interface Snippet {
   /** Set on fragments: id of the file snippet and the fragment's name. */
   parent?: string;
   part?: string;
+  /** Generated symbol/digit drill, not a real program. */
+  drill?: boolean;
 }
 
 export const displayTitle = (s: Snippet) => (s.part ? `${s.title} › ${s.part}` : s.title);
 
 export const LANGS: Lang[] = ["go", "python", "sql"];
 export const LANG_LABEL: Record<Lang, string> = { go: "go", python: "python", sql: "postgres" };
-export const LEVEL_LABEL: Record<Level, string> = { 1: "basic", 2: "middle", 3: "advanced" };
 
 const EXT: Record<string, Lang> = { go: "go", py: "python", sql: "sql" };
 

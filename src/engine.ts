@@ -10,7 +10,17 @@ export interface Keystroke {
   t: number; // ms since start
   ok: boolean;
   exp: string; // the char that was expected at the caret
+  /** Typed while wrong chars were already pending: not a fresh miss of `exp`. */
+  cascade?: boolean;
 }
+
+/** Raw input log for replays: a char, "\n", BACKSPACE or WORD_BACKSPACE. */
+export interface InputEvent {
+  t: number;
+  k: string;
+}
+export const BACKSPACE = "\b";
+export const WORD_BACKSPACE = "\x17";
 
 export interface EngineOpts {
   skipComments: boolean;
@@ -25,7 +35,12 @@ export interface Change {
   error: boolean;
   /** Index to flash when a wrong key did not advance. */
   flash?: number;
+  /** The pending wrong chars (`Engine.extras`) changed. */
+  extras?: boolean;
 }
+
+/** Wrong chars inserted before the caret are capped so a line can't run away. */
+export const MAX_EXTRAS = 12;
 
 /**
  * Builds the "auto-skip" mask: characters the cursor jumps over and the user
@@ -77,12 +92,22 @@ export class Engine {
   startAt = 0;
   endAt = 0;
   strokes: Keystroke[] = [];
+  events: InputEvent[] = [];
   correct = 0; // chars currently in Ok state
+  /** 1 once a position was ever typed wrong: correct-after-error = "fixed". */
+  readonly wasErr: Uint8Array;
+  /**
+   * Wrong chars typed at the caret. They are inserted in front of the
+   * expected char (the rest of the line shifts right) and must be deleted
+   * with backspace before the caret can move on.
+   */
+  extras: string[] = [];
 
   constructor(text: string, toks: Uint8Array, private opts: EngineOpts) {
     this.text = text;
     this.skip = buildSkipMask(text, toks, opts.skipComments);
     this.state = new Uint8Array(text.length);
+    this.wasErr = new Uint8Array(text.length);
     this.first = this.next(0);
     this.pos = this.first;
     let t = 0;
@@ -105,6 +130,11 @@ export class Engine {
     while (i >= 0 && this.skip[i]) i--;
     return i;
   }
+  /** Typed correctly, but only after a mistake at this position. */
+  isFixed(i: number) {
+    return this.state[i] === St.Ok && this.wasErr[i] === 1;
+  }
+
   private set(i: number, s: St) {
     if (this.state[i] === St.Ok) this.correct--;
     if (s === St.Ok) this.correct++;
@@ -117,22 +147,43 @@ export class Engine {
     if (!this.startAt) this.startAt = now;
     const i = this.pos;
     const expected = this.text[i];
-    const ok = ch === expected;
-    this.strokes.push({ t: now - this.startAt, ok, exp: expected });
+    const t = now - this.startAt;
+    this.events.push({ t, k: ch });
 
-    // Lines stay in sync: only Enter leaves a line, Enter never leaves early.
-    if (!ok && (expected === "\n" || ch === "\n" || this.opts.strict)) {
-      return { changed: [], error: true, flash: i };
+    // Wrong chars pending: everything typed now is wrong as well.
+    if (this.extras.length) {
+      this.strokes.push({ t, ok: false, exp: expected, cascade: true });
+      if (ch === "\n" || this.extras.length >= MAX_EXTRAS) return { changed: [], error: true, flash: i };
+      this.extras.push(ch);
+      return { changed: [], error: true, extras: true };
     }
 
-    this.set(i, ok ? St.Ok : St.Err);
-    this.pos = this.next(i + 1);
-    if (this.done) this.endAt = now;
-    return { changed: [i], error: !ok };
+    const ok = ch === expected;
+    this.strokes.push({ t, ok, exp: expected });
+    if (ok) {
+      this.set(i, St.Ok);
+      this.pos = this.next(i + 1);
+      if (this.done) this.endAt = now;
+      return { changed: [i], error: false };
+    }
+
+    this.wasErr[i] = 1;
+    // Enter never inserts (lines stay in sync); strict mode never inserts.
+    if (ch === "\n" || this.opts.strict) return { changed: [], error: true, flash: i };
+    this.extras.push(ch);
+    return { changed: [i], error: true, extras: true };
   }
 
-  backspace(word: boolean): Change | null {
-    if (this.done || this.pos <= this.first) return null;
+  backspace(word: boolean, now = performance.now()): Change | null {
+    if (this.done) return null;
+    if (this.extras.length) {
+      if (this.startAt) this.events.push({ t: now - this.startAt, k: word ? WORD_BACKSPACE : BACKSPACE });
+      if (word) this.extras = [];
+      else this.extras.pop();
+      return { changed: [this.pos], error: false, extras: true };
+    }
+    if (this.pos <= this.first) return null;
+    if (this.startAt) this.events.push({ t: now - this.startAt, k: word ? WORD_BACKSPACE : BACKSPACE });
     let cur = this.prev(this.pos - 1);
     if (cur < 0) return null;
     const changed: number[] = [];

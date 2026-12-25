@@ -1,6 +1,7 @@
 import { avgMs, bigramLabel, errRate, keyLabel, loadKeyStats, makeScorer, type KeyStats, type Stat } from "./keystats";
 import { LANG_LABEL, LANGS, type Lang, type Snippet } from "./snippets";
 import { loadResults, type SavedResult } from "./storage";
+import { t as tr } from "./i18n";
 import { esc, fmtTime, mount, setModal } from "./ui";
 
 type Tab = "overview" | "progress" | "keys";
@@ -78,22 +79,22 @@ function overview(all: SavedResult[], title: (r: SavedResult) => string): string
   const time = all.reduce((a, r) => a + r.timeMs, 0);
   const delta = all.length >= 20 ? Math.round(avg(last10.map((r) => r.wpm)) - avg(first10.map((r) => r.wpm))) : null;
   const cards: [string, string][] = [
-    ["tests", String(all.length)],
-    ["time typing", fmtTime(time)],
-    ["avg wpm (last 10)", String(Math.round(avg(last10.map((r) => r.wpm))))],
-    ["avg acc (last 10)", `${Math.round(avg(last10.map((r) => r.acc)))}%`],
+    [tr("st.tests"), String(all.length)],
+    [tr("st.time"), fmtTime(time)],
+    [tr("st.avgWpm"), String(Math.round(avg(last10.map((r) => r.wpm))))],
+    [tr("st.avgAcc"), `${Math.round(avg(last10.map((r) => r.acc)))}%`],
     ...LANGS.map((l): [string, string] => {
       const rs = all.filter((r) => r.lang === l);
-      return [`${LANG_LABEL[l]} best / avg`, rs.length ? `${Math.max(...rs.map((r) => r.wpm))} / ${Math.round(avg(rs.map((r) => r.wpm)))}` : "–"];
+      return [tr("st.bestAvg", { lang: LANG_LABEL[l] }), rs.length ? `${Math.max(...rs.map((r) => r.wpm))} / ${Math.round(avg(rs.map((r) => r.wpm)))}` : "–"];
     }),
-    ["since first 10 tests", delta === null ? "–" : `${delta >= 0 ? "+" : ""}${delta} wpm`],
+    [tr("st.since"), delta === null ? "–" : `${delta >= 0 ? "+" : ""}${delta} wpm`],
   ];
-  const ago = (t: number) => {
-    const m = Math.round((Date.now() - t) / 60000);
-    if (m < 1) return "just now";
-    if (m < 60) return `${m}m ago`;
+  const ago = (when: number) => {
+    const m = Math.round((Date.now() - when) / 60000);
+    if (m < 1) return tr("st.justNow");
+    if (m < 60) return tr("st.mAgo", { n: m });
     const h = Math.round(m / 60);
-    return h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
+    return h < 24 ? tr("st.hAgo", { n: h }) : tr("st.dAgo", { n: Math.round(h / 24) });
   };
   const recent = all.slice(-15).reverse();
   return `<div class="stat-grid">${cards
@@ -101,18 +102,18 @@ function overview(all: SavedResult[], title: (r: SavedResult) => string): string
     .join("")}</div>
     ${
       recent.length
-        ? `<table class="hist"><tr><th>snippet</th><th>wpm</th><th>acc</th><th>time</th><th></th></tr>${recent
+        ? `<table class="hist"><tr><th>${tr("st.snippet")}</th><th>${tr("st.wpm")}</th><th>${tr("st.acc")}</th><th>${tr("st.timeCol")}</th><th></th></tr>${recent
             .map(
               (r) =>
                 `<tr><td>${esc(title(r))}</td><td class="num">${r.wpm}</td><td>${Math.round(r.acc)}%</td><td>${fmtTime(r.timeMs)}</td><td>${ago(r.date)}</td></tr>`,
             )
             .join("")}</table>`
-        : `<div class="empty">no results yet: go type something</div>`
+        : `<div class="empty">${tr("st.empty")}</div>`
     }`;
 }
 
 function progress(all: SavedResult[]): string {
-  if (all.length < 2) return `<div class="empty">finish a couple of tests to see progress</div>`;
+  if (all.length < 2) return `<div class="empty">${tr("st.needMore")}</div>`;
 
   // 1. every test + moving average
   const tail = all.slice(-150);
@@ -156,14 +157,14 @@ function progress(all: SavedResult[]): string {
   });
 
   const langLegend = LANGS.map((l): [string, string] => [LANG_COLOR[l], LANG_LABEL[l]]);
-  return `<div class="section-title">wpm per test</div>
-    ${legend([...langLegend, ["var(--accent)", `avg of ${MA}`]])}
+  return `<div class="section-title">${tr("st.perTest")}</div>
+    ${legend([...langLegend, ["var(--accent)", tr("st.avgOf", { n: MA })]])}
     ${perTest}
-    <div class="section-title">daily average</div>
+    <div class="section-title">${tr("st.daily")}</div>
     ${legend(langLegend)}
     ${perDay}
-    ${days.length < 2 ? `<div class="empty small">come back tomorrow: one day of data so far</div>` : ""}
-    <table class="hist"><tr><th>day</th><th>wpm</th><th>acc</th><th>tests</th></tr>${dailyAcc
+    ${days.length < 2 ? `<div class="empty small">${tr("st.tomorrow")}</div>` : ""}
+    <table class="hist"><tr><th>${tr("st.day")}</th><th>${tr("st.wpm")}</th><th>${tr("st.acc")}</th><th>${tr("st.testsCol")}</th></tr>${dailyAcc
       .reverse()
       .slice(0, 7)
       .map((r) => `<tr>${r}</tr>`)
@@ -189,7 +190,7 @@ function sumStats(ks: KeyStats, chars: string[]): Stat {
 
 function keys(ks: KeyStats): string {
   const sc = makeScorer(ks);
-  if (sc.strokes < 50) return `<div class="empty">type a few snippets: key stats appear after ~50 keystrokes</div>`;
+  if (sc.strokes < 50) return `<div class="empty">${tr("st.keysEmpty")}</div>`;
 
   const MIN = 5;
   const rows = KB.map((row, ri) => {
@@ -211,8 +212,8 @@ function keys(ks: KeyStats): string {
       const color = keyMode === "errors" ? "var(--err)" : "var(--num)";
       const [main, shift] = chars;
       const cls = main === " " ? "space" : main === "\n" ? "enter" : "";
-      const label = main === " " ? "space" : main === "\n" ? "enter" : esc(main);
-      const tip = `${chars.map(keyLabel).join(" ")}: ${s[0]} tries · ${Math.round(errRate(s) * 100)}% missed · ${Math.round(avgMs(s))}ms`;
+      const label = main === " " ? tr("kb.space") : main === "\n" ? tr("kb.enter") : esc(main);
+      const tip = tr("st.tip", { keys: chars.map(keyLabel).join(" "), n: s[0], miss: Math.round(errRate(s) * 100), ms: Math.round(avgMs(s)) });
       return `<div class="key ${cls} ${enough ? "" : "few"}" title="${esc(tip)}" style="background:color-mix(in srgb, ${color} ${pct.toFixed(0)}%, var(--keybg))">
         ${shift && !/[A-Z]/.test(shift) ? `<span class="sh">${esc(shift)}</span>` : ""}<span class="kl">${label}</span><span class="kv">${val}</span>
       </div>`;
@@ -224,7 +225,7 @@ function keys(ks: KeyStats): string {
     `<div class="klist"><div class="section-title">${title}</div>${
       entries.length
         ? entries.map(([k, s]) => `<div class="krow"><kbd>${esc(lbl(k))}</kbd><span>${fmt(s)}</span><small>${s[0]}×</small></div>`).join("")
-        : `<div class="empty small">not enough data</div>`
+        : `<div class="empty small">${tr("st.notEnough")}</div>`
     }</div>`;
   const top = (m: Record<string, Stat>, min: number, by: (s: Stat) => number, skipNl = false) =>
     Object.entries(m)
@@ -233,15 +234,15 @@ function keys(ks: KeyStats): string {
       .slice(0, 8);
 
   return `<div class="kb-head">
-      <div class="seg"><button data-km="errors" class="${keyMode === "errors" ? "on" : ""}">misses</button><button data-km="speed" class="${keyMode === "speed" ? "on" : ""}">speed</button></div>
-      <span class="hint">${keyMode === "errors" ? "redder = missed more often" : "warmer = slower than your average"} · hover a key for details</span>
+      <div class="seg"><button data-km="errors" class="${keyMode === "errors" ? "on" : ""}">${tr("st.misses")}</button><button data-km="speed" class="${keyMode === "speed" ? "on" : ""}">${tr("st.speed")}</button></div>
+      <span class="hint">${tr(keyMode === "errors" ? "st.missesHint" : "st.speedHint")} · ${tr("st.hover")}</span>
     </div>
     <div class="kb">${rows}</div>
     <div class="klists">
-      ${list("most missed keys", top(ks.chars, 10, errRate), (s) => `${(errRate(s) * 100).toFixed(1)}%`)}
-      ${list("slowest keys", top(ks.chars, 10, avgMs), (s) => `${Math.round(avgMs(s))} ms`)}
-      ${list("most missed pairs", top(ks.bigrams, 15, errRate, true), (s) => `${(errRate(s) * 100).toFixed(1)}%`, bigramLabel)}
-      ${list("slowest pairs", top(ks.bigrams, 15, avgMs, true), (s) => `${Math.round(avgMs(s))} ms`, bigramLabel)}
+      ${list(tr("st.mostMissed"), top(ks.chars, 10, errRate), (s) => `${(errRate(s) * 100).toFixed(1)}%`)}
+      ${list(tr("st.slowest"), top(ks.chars, 10, avgMs), (s) => `${Math.round(avgMs(s))} ms`)}
+      ${list(tr("st.mostMissedPairs"), top(ks.bigrams, 15, errRate, true), (s) => `${(errRate(s) * 100).toFixed(1)}%`, bigramLabel)}
+      ${list(tr("st.slowestPairs"), top(ks.bigrams, 15, avgMs, true), (s) => `${Math.round(avgMs(s))} ms`, bigramLabel)}
     </div>`;
 }
 
@@ -254,9 +255,9 @@ export function openStats(snippets: Snippet[]) {
 
   const { modal, close } = mount(
     `<div class="modal-head tabs">
-      <button data-tab="overview">overview</button>
-      <button data-tab="progress">progress</button>
-      <button data-tab="keys">keys</button>
+      <button data-tab="overview">${tr("st.overview")}</button>
+      <button data-tab="progress">${tr("st.progress")}</button>
+      <button data-tab="keys">${tr("st.keys")}</button>
     </div><div class="modal-body"></div>`,
     undefined,
     true,

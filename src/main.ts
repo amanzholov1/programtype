@@ -1,11 +1,11 @@
-import "@fontsource/jetbrains-mono/400.css";
-import "@fontsource/jetbrains-mono/400-italic.css";
-import "@fontsource/jetbrains-mono/600.css";
+import { applyFont, FONT_SIZES, FONTS } from "./fonts";
 import "./styles.css";
 
-import { buildSkipMask } from "./engine";
+import { DRILL_KINDS, makeDrill, type DrillKind } from "./drills";
+import { buildSkipMask, type InputEvent } from "./engine";
 import { fragmentsOf } from "./fragments";
 import { tokenize } from "./highlight";
+import { applyStatic, setUiLang, t, UI_LANG_LABEL, UI_LANGS } from "./i18n";
 import {
   clearKeyStats,
   keyLabel,
@@ -15,14 +15,16 @@ import {
   runKeyStats,
   textWeakness,
   weakestChars,
+  type KeyStats,
 } from "./keystats";
-import { allSnippets, displayTitle, LANG_LABEL, LANGS, LEVEL_LABEL, type Snippet } from "./snippets";
-import { computeResult } from "./stats";
+import { allSnippets, displayTitle, LANG_LABEL, LANGS, type Snippet } from "./snippets";
+import { codeFor, recaseSql } from "./sqlcase";
+import { computeResult, type Result } from "./stats";
 import { bestFor, loadSettings, saveResult, saveSettings, type Mode, type Settings } from "./storage";
 import { openStats } from "./statsview";
-import { applyTheme } from "./themes";
+import { applyTheme, THEMES } from "./themes";
 import { TypingView } from "./typing";
-import { activeModal, levelDots, openPicker, openSettings, renderResult } from "./ui";
+import { activeModal, levelDots, openPalette, openPicker, openSettings, renderResult, type Command } from "./ui";
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -33,6 +35,24 @@ let current: Snippet;
 let showingResult = false;
 const recent: string[] = [];
 
+interface LastRun {
+  snippet: Snippet;
+  result: Result;
+  keys: KeyStats;
+  prevBest: number;
+  events: InputEvent[];
+}
+let lastRun: LastRun | null = null;
+
+const MODES: Mode[] = ["file", "fragment", "weak", "drill"];
+const modeHint = (m: Mode) => t(`modeHint.${m}`);
+const levelName = (l: 0 | 1 | 2 | 3) => t(l ? `level.${l}` : "level.all");
+/** Drills have no file title: build a translated one. */
+const titleOf = (s: Snippet) => (s.drill ? t("drill.title", { kind: t(`drill.${s.id.slice(6) as DrillKind}`) }) : s.title);
+const MAX_PLAUSIBLE_WPM = 300;
+// weak mode needs some history before it can tell what is weak
+const WEAK_MIN_STROKES = 300;
+
 /* ---------- settings ---------- */
 
 function applyVisualSettings() {
@@ -41,6 +61,7 @@ function applyVisualSettings() {
   root.setProperty("--fs", `${settings.fontSize}px`);
   root.setProperty("--lines", String(settings.lines));
   document.documentElement.style.colorScheme = settings.theme === "paper" ? "light" : "dark";
+  document.body.classList.toggle("zen", settings.zen);
 }
 
 function update(patch: Partial<Settings>) {
@@ -48,13 +69,21 @@ function update(patch: Partial<Settings>) {
   settings = { ...settings, ...patch };
   saveSettings(settings);
   applyVisualSettings();
+  if (prev.uiLang !== settings.uiLang) applyLanguage();
   renderBar();
 
-  const needsReload = (["skipComments", "strict", "syntax", "caret", "smoothCaret", "lineNumbers", "fontSize", "lines"] as const).some(
+  if (prev.font !== settings.font) {
+    // measure only after the new font's faces are in
+    applyFont(settings.font).then(() => (showingResult ? view.relayout() : load(current)));
+    return;
+  }
+  const needsReload = (["skipComments", "strict", "syntax", "caret", "smoothCaret", "lineNumbers", "fontSize", "lines", "sqlCase"] as const).some(
     (k) => prev[k] !== settings[k],
   );
   if (prev.mode !== settings.mode) {
     load(switchMode(prev.mode));
+  } else if (settings.mode === "drill" && prev.drill !== settings.drill) {
+    load(makeDrill(settings.drill));
   } else if (prev.lang !== settings.lang || (prev.level !== settings.level && !inPool(current))) {
     load(randomUnit());
   } else if (needsReload && !showingResult) {
@@ -63,48 +92,64 @@ function update(patch: Partial<Settings>) {
   }
 }
 
+/** Re-renders every translated piece of UI after a language switch. */
+function applyLanguage() {
+  setUiLang(settings.uiLang);
+  applyStatic();
+  if (current) {
+    $("snippet-title").textContent = titleOf(current);
+    $("snippet-level").title = levelName(current.level);
+    $("snippet-lang").textContent = current.drill ? t("drill.lang") : LANG_LABEL[current.lang];
+    renderTargets();
+  }
+  if (showingResult) showResult();
+}
+
 /* ---------- top bar ---------- */
 
 function renderBar() {
+  const drill = settings.mode === "drill";
   $("langs").innerHTML = LANGS.map(
-    (l) => `<button data-lang="${l}" class="${settings.lang === l ? "on" : ""}">${LANG_LABEL[l]}</button>`,
+    (l) => `<button data-lang="${l}" class="${settings.lang === l && !drill ? "on" : ""}">${LANG_LABEL[l]}</button>`,
   ).join("");
+  $("levels").hidden = drill;
   $("levels").innerHTML = ([0, 1, 2, 3] as const)
     .map(
       (l) =>
-        `<button data-level="${l}" class="${settings.level === l ? "on" : ""}">${l === 0 ? "all" : LEVEL_LABEL[l]}</button>`,
+        `<button data-level="${l}" class="${settings.level === l ? "on" : ""}">${levelName(l)}</button>`,
     )
     .join("");
-  $("modes").innerHTML = (["file", "fragment", "weak"] as const)
-    .map((m) => `<button data-mode="${m}" class="${settings.mode === m ? "on" : ""}" title="${MODE_HINT[m]}">${m}</button>`)
-    .join("");
+  $("drills").hidden = !drill;
+  $("drills").innerHTML = DRILL_KINDS.map(
+    (d) => `<button data-drill="${d}" class="${settings.drill === d ? "on" : ""}">${t(`drill.${d}`)}</button>`,
+  ).join("");
+  $("modes").innerHTML = MODES.map(
+    (m) => `<button data-mode="${m}" class="${settings.mode === m ? "on" : ""}" title="${modeHint(m)}">${t(`mode.${m}`)}</button>`,
+  ).join("");
   $("tog-comments").classList.toggle("on", !settings.skipComments);
-  $("tog-comments").title = settings.skipComments
-    ? "comments are skipped: click to type them too"
-    : "comments are typed: click to skip them";
+  $("tog-comments").title = t(settings.skipComments ? "bar.commentsSkip" : "bar.commentsType");
   $("tog-strict").classList.toggle("on", settings.strict);
+  // keyword case only matters for SQL
+  $("tog-case").hidden = drill || settings.lang !== "sql";
+  $("tog-case").textContent = settings.sqlCase === "lower" ? "select" : "SELECT";
+  $("tog-case").title = t("bar.case", { mode: settings.sqlCase });
 }
 
 $("bar").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
   if (!b) return;
-  if (b.dataset.lang) update({ lang: b.dataset.lang as Settings["lang"] });
-  else if (b.dataset.mode) update({ mode: b.dataset.mode as Mode });
+  if (b.dataset.lang) {
+    // picking a language leaves the drill: drills have no language
+    update({ lang: b.dataset.lang as Settings["lang"], ...(settings.mode === "drill" ? { mode: "file" as Mode } : {}) });
+  } else if (b.dataset.mode) update({ mode: b.dataset.mode as Mode });
+  else if (b.dataset.drill) update({ drill: b.dataset.drill as DrillKind });
   else if (b.dataset.level) update({ level: Number(b.dataset.level) as Settings["level"] });
   else if (b.id === "tog-comments") update({ skipComments: !settings.skipComments });
   else if (b.id === "tog-strict") update({ strict: !settings.strict });
+  else if (b.id === "tog-case") update({ sqlCase: settings.sqlCase === "lower" ? "upper" : "lower" });
 });
 
 /* ---------- snippet flow ---------- */
-
-const MODE_HINT: Record<Mode, string> = {
-  file: "whole program",
-  fragment: "one function / statement at a time",
-  weak: "fragments full of the keys you miss or type slowly",
-};
-const MAX_PLAUSIBLE_WPM = 300;
-// weak mode needs some history before it can tell what is weak
-const WEAK_MIN_STROKES = 300;
 
 const inPool = (s: Snippet) => s.lang === settings.lang && (settings.level === 0 || s.level === settings.level);
 
@@ -112,6 +157,10 @@ const inPool = (s: Snippet) => s.lang === settings.lang && (settings.level === 0
 const units = (list: Snippet[] = snippets) => (settings.mode === "file" ? list : list.flatMap(fragmentsOf));
 
 function findUnit(id: string): Snippet | undefined {
+  if (id.startsWith("drill/")) {
+    const kind = id.slice(6) as DrillKind;
+    return DRILL_KINDS.includes(kind) ? makeDrill(kind) : undefined;
+  }
   const [file] = id.split("@");
   const s = snippets.find((x) => x.id === file);
   if (!s) return undefined;
@@ -122,10 +171,13 @@ function candidates(): Snippet[] {
   let pool = units(snippets.filter(inPool));
   if (!pool.length) pool = units(snippets.filter((s) => s.lang === settings.lang));
   const fresh = pool.filter((s) => !recent.includes(s.id) && s.id !== current?.id);
-  return fresh.length ? fresh : pool.filter((s) => s.id !== current?.id).length ? pool.filter((s) => s.id !== current?.id) : pool;
+  if (fresh.length) return fresh;
+  const notCurrent = pool.filter((s) => s.id !== current?.id);
+  return notCurrent.length ? notCurrent : pool;
 }
 
 function randomUnit(): Snippet {
+  if (settings.mode === "drill") return makeDrill(settings.drill);
   const list = candidates();
   if (settings.mode === "weak") {
     const weak = weakPick(list);
@@ -140,8 +192,9 @@ function weakPick(list: Snippet[]): Snippet | null {
   if (sc.strokes < WEAK_MIN_STROKES) return null;
   const scored = list
     .map((u) => {
-      const skip = buildSkipMask(u.code, tokenize(u.code, u.lang), settings.skipComments);
-      return { u, w: textWeakness(u.code, skip, sc) };
+      const code = codeFor(u, settings.sqlCase);
+      const skip = buildSkipMask(code, tokenize(code, u.lang), settings.skipComments);
+      return { u, w: textWeakness(code, skip, sc) };
     })
     .sort((a, b) => b.w - a.w)
     .slice(0, 10);
@@ -157,7 +210,8 @@ function weakPick(list: Snippet[]): Snippet | null {
 
 /** Keep context when switching mode: file <-> fragments of the same file. */
 function switchMode(prev: Mode): Snippet {
-  if (!current) return randomUnit();
+  if (settings.mode === "drill") return makeDrill(settings.drill);
+  if (!current || current.drill) return randomUnit();
   const file = findUnit(current.parent ?? current.id)!;
   if (settings.mode === "file") return file;
   if (prev === "file" && settings.mode === "fragment") {
@@ -167,9 +221,11 @@ function switchMode(prev: Mode): Snippet {
   return randomUnit();
 }
 
+const escHtml = (s: string) => s.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`);
+
 function renderTargets() {
   const el = $("targets");
-  if (settings.mode !== "weak") {
+  if (settings.mode !== "weak" && settings.mode !== "drill") {
     el.hidden = true;
     return;
   }
@@ -177,29 +233,35 @@ function renderTargets() {
   const sc = makeScorer(ks);
   el.hidden = false;
   if (sc.strokes < WEAK_MIN_STROKES) {
-    el.innerHTML = `collecting key stats <b>${sc.strokes}/${WEAK_MIN_STROKES}</b>`;
+    const vars = { n: sc.strokes, max: WEAK_MIN_STROKES };
+    el.innerHTML = t(settings.mode === "drill" ? "targets.random" : "targets.collecting", vars);
     return;
   }
   const keys = weakestChars(ks, sc);
   el.innerHTML = keys.length
-    ? `targets ${keys.map((k) => `<kbd>${keyLabel(k).replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)}</kbd>`).join("")}`
-    : "no weak keys yet";
+    ? `${t("targets.label")} ${keys.map((k) => `<kbd>${escHtml(keyLabel(k))}</kbd>`).join("")}`
+    : t("targets.none");
+}
+
+function showTest() {
+  showingResult = false;
+  $("result").hidden = true;
+  $("test").hidden = false;
 }
 
 function load(s: Snippet) {
   current = s;
   recent.push(s.id);
   if (recent.length > 8) recent.shift();
-  showingResult = false;
-  $("result").hidden = true;
-  $("test").hidden = false;
-  $("snippet-lang").textContent = LANG_LABEL[s.lang];
-  $("snippet-title").textContent = s.title;
-  $("snippet-part").textContent = s.part ? `› ${s.part}` : "";
-  $("snippet-level").innerHTML = levelDots(s.level);
-  $("snippet-level").title = LEVEL_LABEL[s.level];
-  if (settings.lastSnippet !== s.id || settings.lang !== s.lang) {
-    settings = { ...settings, lastSnippet: s.id, lang: s.lang };
+  showTest();
+  $("snippet-lang").textContent = s.drill ? t("drill.lang") : LANG_LABEL[s.lang];
+  $("snippet-title").textContent = titleOf(s);
+  const part = s.part && s.lang === "sql" && settings.sqlCase === "lower" ? recaseSql(s.part, "lower") : s.part;
+  $("snippet-part").textContent = part ? `› ${part}` : "";
+  $("snippet-level").innerHTML = s.drill ? "" : levelDots(s.level);
+  $("snippet-level").title = levelName(s.level);
+  if (settings.lastSnippet !== s.id || (!s.drill && settings.lang !== s.lang)) {
+    settings = { ...settings, lastSnippet: s.id, ...(s.drill ? {} : { lang: s.lang }) };
     saveSettings(settings);
     renderBar();
   }
@@ -211,7 +273,32 @@ function load(s: Snippet) {
 const restart = () => load(current);
 const next = () => load(randomUnit());
 
+function showResult() {
+  if (!lastRun) return;
+  showingResult = true;
+  $("test").hidden = true;
+  const el = $("result");
+  el.hidden = false;
+  renderResult(el, lastRun.result, lastRun.snippet, lastRun.prevBest, lastRun.keys);
+}
+
+function replay() {
+  if (!lastRun) return;
+  showTest();
+  view.replay(lastRun.snippet, lastRun.events);
+}
+
+function stopReplay() {
+  view.stopReplay();
+  showResult();
+}
+
 view.onFinish = (eng) => {
+  if (view.replaying) {
+    // let the last keystroke land before going back to the result
+    setTimeout(stopReplay, 450);
+    return;
+  }
   const timeMs = eng.endAt - eng.startAt;
   const r = computeResult(eng.strokes, eng.correct, timeMs);
   const prevBest = bestFor(current.id);
@@ -223,6 +310,7 @@ view.onFinish = (eng) => {
       snippet: current.id,
       title: displayTitle(current),
       mode: settings.mode,
+      drill: current.drill,
       lang: current.lang,
       wpm: r.wpm,
       raw: r.raw,
@@ -232,11 +320,8 @@ view.onFinish = (eng) => {
       date: Date.now(),
     });
   }
-  showingResult = true;
-  $("test").hidden = true;
-  const el = $("result");
-  el.hidden = false;
-  renderResult(el, r, current, prevBest, keys);
+  lastRun = { snippet: current, result: r, keys, prevBest, events: eng.events.slice() };
+  showResult();
 };
 
 $("result").addEventListener("click", (e) => {
@@ -244,9 +329,11 @@ $("result").addEventListener("click", (e) => {
   if (act === "repeat") restart();
   else if (act === "next") next();
   else if (act === "pick") pick();
+  else if (act === "replay") replay();
 });
 
 function pick() {
+  if (settings.mode === "drill") update({ mode: "file" });
   openPicker(units(), current, settings.lang, (s) => {
     if (s === "random") next();
     else {
@@ -256,18 +343,101 @@ function pick() {
   });
 }
 
+const resetStats = () => {
+  localStorage.removeItem("pt:results");
+  clearKeyStats();
+};
+const settingsModal = () => openSettings(() => settings, update, resetStats);
+
 $("snippet-btn").addEventListener("click", pick);
-$("btn-settings").addEventListener("click", () =>
-  openSettings(settings, update, () => {
-    localStorage.removeItem("pt:results");
-    clearKeyStats();
-  }),
-);
+$("btn-settings").addEventListener("click", settingsModal);
 $("btn-stats").addEventListener("click", () => openStats(snippets));
+$("btn-palette").addEventListener("click", palette);
 $("logo").addEventListener("click", (e) => {
   e.preventDefault();
   next();
 });
+
+/* ---------- command palette ---------- */
+
+function commands(): Command[] {
+  const onOff = (v: boolean) => t(v ? "opt.on" : "opt.off");
+  const c: Command[] = [
+    { label: t("cmd.restart"), hint: "tab", run: restart },
+    { label: t("cmd.next"), hint: "shift + enter", run: next },
+    { label: t("cmd.choose"), hint: "esc", run: pick },
+  ];
+  if (lastRun) c.push({ label: t("cmd.replay"), hint: t("cmd.replayHint"), run: replay });
+  c.push({ label: t("cmd.zen"), hint: onOff(settings.zen), run: () => update({ zen: !settings.zen }) });
+  for (const m of MODES)
+    c.push({ label: `${t("cmd.mode")}: ${t(`mode.${m}`)}`, hint: modeHint(m), active: settings.mode === m, run: () => update({ mode: m }) });
+  for (const d of DRILL_KINDS)
+    c.push({
+      label: `${t("cmd.drill")}: ${t(`drill.${d}`)}`,
+      active: settings.mode === "drill" && settings.drill === d,
+      run: () => update({ mode: "drill", drill: d }),
+    });
+  for (const l of LANGS)
+    c.push({
+      label: `${t("cmd.language")}: ${LANG_LABEL[l]}`,
+      active: settings.mode !== "drill" && settings.lang === l,
+      run: () => update({ lang: l, ...(settings.mode === "drill" ? { mode: "file" as Mode } : {}) }),
+    });
+  for (const lv of [0, 1, 2, 3] as const)
+    c.push({ label: `${t("cmd.level")}: ${levelName(lv)}`, active: settings.level === lv, run: () => update({ level: lv }) });
+  c.push(
+    { label: t("cmd.skipComments"), hint: onOff(settings.skipComments), run: () => update({ skipComments: !settings.skipComments }) },
+    { label: t("cmd.strict"), hint: onOff(settings.strict), run: () => update({ strict: !settings.strict }) },
+    { label: t("cmd.sqlLower"), active: settings.sqlCase === "lower", run: () => update({ sqlCase: "lower" }) },
+    { label: t("cmd.sqlUpper"), active: settings.sqlCase === "upper", run: () => update({ sqlCase: "upper" }) },
+    { label: t("cmd.syntax"), hint: onOff(settings.syntax), run: () => update({ syntax: !settings.syntax }) },
+    { label: t("cmd.smoothCaret"), hint: onOff(settings.smoothCaret), run: () => update({ smoothCaret: !settings.smoothCaret }) },
+    { label: t("cmd.lineNumbers"), hint: onOff(settings.lineNumbers), run: () => update({ lineNumbers: !settings.lineNumbers }) },
+    { label: t("cmd.bigger"), hint: `${settings.fontSize}px`, run: () => update({ fontSize: stepSize(1) }) },
+    { label: t("cmd.smaller"), hint: `${settings.fontSize}px`, run: () => update({ fontSize: stepSize(-1) }) },
+  );
+  for (const snd of ["off", "click", "thock"] as const)
+    c.push({ label: `${t("cmd.sound")}: ${t(`opt.${snd}`)}`, active: settings.sound === snd, run: () => update({ sound: snd }) });
+  for (const car of ["line", "block", "underline"] as const)
+    c.push({ label: `${t("cmd.caret")}: ${t(`opt.${car}`)}`, active: settings.caret === car, run: () => update({ caret: car }) });
+  for (const theme of THEMES)
+    c.push({ label: `${t("cmd.theme")}: ${theme.name}`, active: settings.theme === theme.name, swatch: theme.accent, run: () => update({ theme: theme.name }) });
+  for (const f of FONTS)
+    c.push({ label: `${t("cmd.font")}: ${f.name}`, active: settings.font === f.id, run: () => update({ font: f.id }) });
+  for (const l of UI_LANGS)
+    c.push({ label: `${t("cmd.uiLang")}: ${UI_LANG_LABEL[l]}`, active: settings.uiLang === l, run: () => update({ uiLang: l }) });
+  c.push(
+    { label: t("cmd.stats"), run: () => openStats(snippets) },
+    { label: t("cmd.settings"), run: settingsModal },
+  );
+  return c;
+}
+
+function stepSize(dir: 1 | -1): number {
+  const i = FONT_SIZES.indexOf(settings.fontSize);
+  const at = i < 0 ? FONT_SIZES.findIndex((v) => v >= settings.fontSize) : i;
+  return FONT_SIZES[Math.min(FONT_SIZES.length - 1, Math.max(0, at + dir))];
+}
+
+function palette() {
+  openPalette(commands());
+}
+
+/* ---------- layout hint ---------- */
+
+let toastTimer = 0;
+let lastToast = 0;
+function toast(html: string) {
+  const now = performance.now();
+  if (now - lastToast < 2500) return;
+  lastToast = now;
+  const el = $("toast");
+  el.innerHTML = html;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => el.classList.remove("show"), 2600);
+}
+view.onForeignLayout = () => toast(t("toast.layout"));
 
 /* ---------- keyboard ---------- */
 
@@ -279,6 +449,19 @@ window.addEventListener("keydown", (e) => {
   }
   $("editor").classList.remove("blurred");
 
+  if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K" || e.code === "KeyK")) {
+    e.preventDefault();
+    palette();
+    return;
+  }
+  if (view.replaying) {
+    // any key ends a replay
+    if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) {
+      e.preventDefault();
+      stopReplay();
+    }
+    return;
+  }
   if (e.key === "Escape") {
     e.preventDefault();
     pick();
@@ -298,6 +481,9 @@ window.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
       next();
+    } else if (e.key === "r" || e.code === "KeyR") {
+      e.preventDefault();
+      replay();
     }
     return;
   }
@@ -313,9 +499,7 @@ document.addEventListener("mousedown", (e) => {
 let mx = 0;
 let my = 0;
 window.addEventListener("mousemove", (e) => {
-  if (Math.abs(e.clientX - mx) + Math.abs(e.clientY - my) > 6) {
-    document.body.classList.remove("focus");
-  }
+  if (Math.abs(e.clientX - mx) + Math.abs(e.clientY - my) > 6) view.leaveFocus();
   mx = e.clientX;
   my = e.clientY;
 });
@@ -326,21 +510,28 @@ $("editor").addEventListener("click", () => $("editor").classList.remove("blurre
 
 /* ---------- boot ---------- */
 
+setUiLang(settings.uiLang);
+applyStatic();
 applyVisualSettings();
 renderBar();
 
 // a saved/linked id must match the mode: a whole file is not a fragment
-const fits = (u?: Snippet) => (u && (settings.mode === "file") === !u.part ? u : undefined);
+const fits = (u?: Snippet) => {
+  if (!u) return undefined;
+  if (settings.mode === "drill") return u.drill ? u : undefined;
+  return !u.drill && (settings.mode === "file") === !u.part ? u : undefined;
+};
 const fromHash = fits(findUnit(decodeURIComponent(location.hash.slice(1))));
 const last = settings.lastSnippet ? fits(findUnit(settings.lastSnippet)) : undefined;
 // The code area is empty at boot, so nothing has requested the font yet:
 // load it explicitly, otherwise the char width is measured on a fallback.
-Promise.all(
-  ['400 20px "JetBrains Mono"', 'italic 400 20px "JetBrains Mono"', '600 20px "JetBrains Mono"'].map((f) =>
-    document.fonts.load(f).catch(() => []),
-  ),
-).then(() => {
+applyFont(settings.font).then(() => {
   load(fromHash ?? last ?? randomUnit());
   if (!document.hasFocus()) $("editor").classList.add("blurred");
 });
 document.fonts.addEventListener("loadingdone", () => current && view.relayout());
+let resizeRaf = 0;
+window.addEventListener("resize", () => {
+  cancelAnimationFrame(resizeRaf);
+  resizeRaf = requestAnimationFrame(() => current && view.relayout());
+});

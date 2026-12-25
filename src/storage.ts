@@ -1,15 +1,23 @@
+import type { DrillKind } from "./drills";
+import { detectUiLang, type UiLang } from "./i18n";
+import type { SqlCase } from "./sqlcase";
 import type { Lang } from "./snippets";
 
 export type CaretStyle = "line" | "block" | "underline";
 export type SoundKind = "off" | "click" | "thock";
 /** file: whole snippet; fragment: one function/statement; weak: fragments that hit your weak keys */
-export type Mode = "file" | "fragment" | "weak";
+export type Mode = "file" | "fragment" | "weak" | "drill";
 
 export interface Settings {
   theme: string;
   lang: Lang;
   level: 0 | 1 | 2 | 3; // 0 = all
   mode: Mode;
+  drill: DrillKind;
+  zen: boolean;
+  sqlCase: SqlCase;
+  font: string;
+  uiLang: UiLang;
   skipComments: boolean;
   strict: boolean;
   syntax: boolean;
@@ -27,14 +35,19 @@ export const DEFAULTS: Settings = {
   lang: "go",
   level: 0,
   mode: "file",
+  drill: "symbols",
+  zen: false,
+  sqlCase: "upper",
+  font: "jetbrains",
+  uiLang: "en",
   skipComments: true,
   strict: false,
   syntax: true,
   caret: "line",
   smoothCaret: true,
   sound: "off",
-  fontSize: 20,
-  lines: 12,
+  fontSize: 24,
+  lines: 16,
   lineNumbers: true,
 };
 
@@ -42,6 +55,7 @@ export interface SavedResult {
   snippet: string;
   title?: string;
   mode?: Mode;
+  drill?: boolean;
   lang: Lang;
   wpm: number;
   raw: number;
@@ -64,7 +78,8 @@ function read<T>(key: string, fallback: T): T {
 }
 
 export function loadSettings(): Settings {
-  return { ...DEFAULTS, ...read<Partial<Settings>>(K_SETTINGS, {}) };
+  // first visit: interface language follows the browser
+  return { ...DEFAULTS, uiLang: detectUiLang(), ...read<Partial<Settings>>(K_SETTINGS, {}) };
 }
 
 export function saveSettings(s: Settings) {

@@ -94,3 +94,79 @@ describe("fragments", () => {
     expect(set.code.startsWith("def __setitem__")).toBe(true);
   });
 });
+
+import { Engine, BACKSPACE } from "./engine";
+import { makeDrill } from "./drills";
+
+describe("corrections and replay log", () => {
+  const mk = (t: string) => new Engine(t, tokenize(t, "go"), { skipComments: true, strict: false });
+
+  it("inserts wrong chars, blocks until they are deleted, marks fixes", () => {
+    const e = mk("ab");
+    e.input("x", 1);
+    e.input("a", 2); // correct char, but a wrong one is pending: also extra
+    expect(e.extras).toEqual(["x", "a"]);
+    expect(e.pos).toBe(0);
+    e.backspace(false, 2);
+    e.backspace(false, 2);
+    expect(e.extras).toEqual([]);
+    e.input("a", 3);
+    expect(e.isFixed(0)).toBe(true);
+    e.input("b", 4);
+    expect(e.isFixed(1)).toBe(false);
+  });
+
+  it("logs every input for replay, and replaying it reproduces the run", () => {
+    const e = mk("if x {\n    y\n}");
+    let t = 10;
+    for (const k of ["i", "g", BACKSPACE, "f", " ", "x", " ", "{", "\n", "y", "\n", "}"]) {
+      if (k === BACKSPACE) e.backspace(false, (t += 50));
+      else e.input(k, (t += 50));
+    }
+    expect(e.done).toBe(true);
+    const r = mk("if x {\n    y\n}");
+    for (const ev of e.events) {
+      if (ev.k === BACKSPACE) r.backspace(false, 1000 + ev.t);
+      else r.input(ev.k, 1000 + ev.t);
+    }
+    expect(r.done).toBe(true);
+    expect(Array.from(r.state)).toEqual(Array.from(e.state));
+    expect(r.endAt - r.startAt).toBe(e.endAt - e.startAt);
+  });
+});
+
+describe("drills", () => {
+  it("generates typeable lines with no skipped chars", () => {
+    for (const kind of ["symbols", "digits", "mixed"] as const) {
+      const d = makeDrill(kind);
+      const lines = d.code.split("\n");
+      expect(lines.length).toBe(8);
+      const skip = buildSkipMask(d.code, tokenize(d.code, d.lang), true);
+      // every char is typed: drills must not contain anything the caret skips
+      expect(Array.from(skip).every((v) => v === 0)).toBe(true);
+      if (kind === "digits") expect(/\d/.test(d.code)).toBe(true);
+    }
+  });
+});
+
+import { recaseSql } from "./sqlcase";
+
+describe("sql keyword case", () => {
+  it("lowercases keywords/types only, never strings or identifiers", () => {
+    const src = "SELECT Name, 'PAID' AS s FROM \"Orders\" WHERE x IS NOT NULL AND t::TIMESTAMPTZ > now()";
+    expect(recaseSql(src, "lower")).toBe(
+      "select Name, 'PAID' as s from \"Orders\" where x is not null and t::timestamptz > now()",
+    );
+  });
+
+  it("round-trips every sql snippet: only letter case changes, strings stay exact", () => {
+    for (const f of readdirSync("snippets/sql")) {
+      const code = load("sql", f).code;
+      const lower = recaseSql(code, "lower");
+      expect(lower.toLowerCase()).toBe(code.toLowerCase());
+      const strings = (s: string) => s.match(/'(?:[^']|'')*'/g) ?? [];
+      expect(strings(lower)).toEqual(strings(code));
+      expect(recaseSql(lower, "upper")).toBe(recaseSql(code, "upper"));
+    }
+  });
+});

@@ -7,6 +7,7 @@ export interface Theme {
   sub: string; // secondary UI text
   accent: string; // caret, highlights
   err: string;
+  fix: string; // chars corrected after a mistake
   syntax: {
     kw: string;
     type: string;
@@ -29,6 +30,7 @@ export const THEMES: Theme[] = [
     sub: "#6b7280",
     accent: "#7ee2b8",
     err: "#ff6b7d",
+    fix: "#ffe14d",
     syntax: {
       kw: "#ff9e7a",
       type: "#7fd1c7",
@@ -49,6 +51,7 @@ export const THEMES: Theme[] = [
     sub: "#7d7296",
     accent: "#ff8fb1",
     err: "#ff5c7a",
+    fix: "#ffe066",
     syntax: {
       kw: "#ff8fb1",
       type: "#9ad7ff",
@@ -69,6 +72,7 @@ export const THEMES: Theme[] = [
     sub: "#75806c",
     accent: "#c3e07a",
     err: "#ff7b6b",
+    fix: "#ffe45c",
     syntax: {
       kw: "#c3e07a",
       type: "#8ed6b5",
@@ -89,6 +93,7 @@ export const THEMES: Theme[] = [
     sub: "#7b8598",
     accent: "#88c0d0",
     err: "#e57b85",
+    fix: "#ffe17a",
     syntax: {
       kw: "#81a1c1",
       type: "#8fbcbb",
@@ -109,6 +114,7 @@ export const THEMES: Theme[] = [
     sub: "#8a766b",
     accent: "#ff8a4c",
     err: "#ff4d5e",
+    fix: "#ffd23f",
     syntax: {
       kw: "#ff8a4c",
       type: "#f5c26b",
@@ -121,6 +127,29 @@ export const THEMES: Theme[] = [
     },
   },
   {
+    // JetBrains IDEs, New UI "Dark" theme with its default code highlighting
+    name: "jetbrains dark",
+    bg: "#1e1f22",
+    panel: "#2b2d30",
+    text: "#bcbec4",
+    dim: "#5a5d63",
+    sub: "#7a7e85",
+    // brighter than the keyword orange (#cf8e6d) so the caret never blends in
+    accent: "#f28c4b",
+    err: "#f75464",
+    fix: "#e0bb65",
+    syntax: {
+      kw: "#cf8e6d",
+      type: "#bcbec4",
+      fn: "#56a8f5",
+      str: "#6aab73",
+      num: "#2aacb8",
+      com: "#7a7e85",
+      op: "#bcbec4",
+      cst: "#c77dbb",
+    },
+  },
+  {
     name: "paper",
     bg: "#f3efe7",
     panel: "#e9e3d8",
@@ -129,6 +158,7 @@ export const THEMES: Theme[] = [
     sub: "#8c8273",
     accent: "#d9480f",
     err: "#d6283c",
+    fix: "#b7791f",
     syntax: {
       kw: "#b3361a",
       type: "#1f7a6b",
@@ -152,6 +182,7 @@ export function applyTheme(name: string) {
   r.setProperty("--sub", t.sub);
   r.setProperty("--accent", t.accent);
   r.setProperty("--err", t.err);
+  r.setProperty("--fix", t.fix);
   for (const [k, v] of Object.entries(t.syntax)) r.setProperty(`--${k}`, v);
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t.bg);
 }

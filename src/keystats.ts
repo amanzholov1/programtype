@@ -32,7 +32,9 @@ export function runKeyStats(strokes: Keystroke[]): KeyStats {
   const ks = empty();
   for (let i = 0; i < strokes.length; i++) {
     const s = strokes[i];
-    const p = strokes[i - 1];
+    // one slip followed by more keys is one miss, not a dozen
+    if (s.cascade) continue;
+    const p = strokes[i - 1]?.cascade ? undefined : strokes[i - 1];
     const gap = p ? s.t - p.t : MAX_GAP;
     const ms = s.ok && gap < MAX_GAP ? gap : null;
     add(ks.chars, s.exp, s.ok, ms);

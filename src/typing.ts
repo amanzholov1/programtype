@@ -1,6 +1,7 @@
-import { Engine, St } from "./engine";
+import { BACKSPACE, Engine, St, WORD_BACKSPACE, type Change, type InputEvent } from "./engine";
 import { tokenize } from "./highlight";
 import { playKey } from "./sound";
+import { codeFor } from "./sqlcase";
 import { liveAcc, liveWpm } from "./stats";
 import type { Snippet } from "./snippets";
 import type { Settings } from "./storage";
@@ -9,32 +10,24 @@ const $ = (id: string) => document.getElementById(id)!;
 
 const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;" };
 
-// Physical key -> US layout char, so typing with a Cyrillic (or any other)
-// layout still produces the code characters.
-const US: Record<string, [string, string]> = {
-  Backquote: ["`", "~"], Minus: ["-", "_"], Equal: ["=", "+"],
-  BracketLeft: ["[", "{"], BracketRight: ["]", "}"], Backslash: ["\\", "|"],
-  Semicolon: [";", ":"], Quote: ["'", '"'], Comma: [",", "<"], Period: [".", ">"],
-  Slash: ["/", "?"], Digit1: ["1", "!"], Digit2: ["2", "@"], Digit3: ["3", "#"],
-  Digit4: ["4", "$"], Digit5: ["5", "%"], Digit6: ["6", "^"], Digit7: ["7", "&"],
-  Digit8: ["8", "*"], Digit9: ["9", "("], Digit0: ["0", ")"],
-};
 
-function keyChar(e: KeyboardEvent): string {
-  const k = e.key;
-  if (k.charCodeAt(0) < 128) return k;
-  if (e.code.startsWith("Key")) {
-    const c = e.code.slice(3).toLowerCase();
-    return e.shiftKey ? c.toUpperCase() : c;
-  }
-  const m = US[e.code];
-  return m ? m[e.shiftKey ? 1 : 0] : k;
+/**
+ * Restarts a CSS animation without a forced reflow: flip between two
+ * classes that run the same keyframes under different names.
+ */
+function retrigger(el: Element, a: string, b: string) {
+  if (el.classList.contains(a)) el.classList.replace(a, b);
+  else if (el.classList.contains(b)) el.classList.replace(b, a);
+  else el.classList.add(a);
 }
 
 export class TypingView {
   engine!: Engine;
   snippet!: Snippet;
   onFinish: (e: Engine) => void = () => {};
+  /** Fired when a non-latin layout is detected (throttled by the caller). */
+  onForeignLayout: () => void = () => {};
+  replaying = false;
 
   private spans: HTMLElement[] = [];
   private rows: HTMLElement[] = [];
@@ -45,11 +38,18 @@ export class TypingView {
   private cw = 12;
   private lh = 35;
   private gutter = 0;
+  private viewW = 1000; // viewport width, for horizontal follow
+  private top = 0; // first visible row
+  private sx = 0; // horizontal scroll in px
   private curRow = -1;
   private hereNl: HTMLElement | null = null;
   private ticker = 0;
   private idleTimer = 0;
   private idle = true;
+  private focused = false;
+  private replayRaf = 0;
+  /** Holds the pending wrong chars, inserted right before the caret's char. */
+  private extraEl: HTMLElement | null = null;
 
   private code = $("code");
   private inner = $("inner");
@@ -62,12 +62,13 @@ export class TypingView {
 
   load(snippet: Snippet) {
     const s = this.settings();
+    this.stopReplay();
     this.snippet = snippet;
-    clearInterval(this.ticker);
+    this.stop();
     this.test.classList.remove("running");
-    document.body.classList.remove("focus");
+    this.setFocusMode(false);
 
-    const text = snippet.code;
+    const text = codeFor(snippet, s.sqlCase);
     const toks = tokenize(text, snippet.lang);
     this.engine = new Engine(text, toks, { skipComments: s.skipComments, strict: s.strict });
     const skip = this.engine.skip;
@@ -106,9 +107,11 @@ export class TypingView {
     for (let i = 0; i < n; i++) this.before[i + 1] = this.before[i] + (skip[i] ? 0 : 1);
     html += `</span></div>`;
 
+    this.extraEl = null;
     this.code.innerHTML = html;
     this.code.classList.toggle("mono", !s.syntax);
     this.code.classList.toggle("no-ln", !s.lineNumbers);
+    retrigger(this.code, "enter-a", "enter-b");
     this.spans = Array.from(this.code.querySelectorAll<HTMLElement>(".c"));
     this.rows = Array.from(this.code.querySelectorAll<HTMLElement>(".row"));
 
@@ -116,6 +119,8 @@ export class TypingView {
     this.idle = true;
     this.curRow = -1;
     this.hereNl = null;
+    this.top = 0;
+    this.sx = 0;
     this.measure();
     this.updateLive(performance.now());
     this.place(false);
@@ -128,6 +133,7 @@ export class TypingView {
     this.code.appendChild(probe);
     this.cw = probe.getBoundingClientRect().width / 100;
     probe.remove();
+    this.viewW = this.viewport.clientWidth;
     const row = this.rows[0];
     if (row) {
       this.lh = row.getBoundingClientRect().height;
@@ -138,41 +144,42 @@ export class TypingView {
   /** Re-measure and re-place after a font / size change without a reload. */
   relayout() {
     this.measure();
+    this.curRow = -1; // force the scroll to be recomputed
     this.place(false);
   }
 
-  /** Returns true when the key was consumed. */
+  /** Keyboard entry point. Returns true when the key was consumed. */
   key(e: KeyboardEvent): boolean {
+    if (this.replaying) return false;
     const eng = this.engine;
     if (!eng || eng.done) return false;
-    const now = performance.now();
-    let ch;
-
-    if (e.key === "Backspace") {
-      ch = eng.backspace(e.ctrlKey || e.altKey || e.metaKey);
-    } else if (e.key === "Enter") {
-      ch = eng.input("\n", now);
-    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
-      ch = eng.input(keyChar(e), now);
-    } else {
-      return false;
-    }
+    let k: string;
+    if (e.key === "Backspace") k = e.ctrlKey || e.altKey || e.metaKey ? WORD_BACKSPACE : BACKSPACE;
+    else if (e.key === "Enter") k = "\n";
+    else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+      k = e.key;
+      // Cyrillic etc.: it's simply wrong, but tell the user why.
+      if (k.charCodeAt(0) > 127 && /\p{L}/u.test(k)) this.onForeignLayout();
+    } else return false;
     e.preventDefault();
-    if (!ch) return true;
+    this.apply(k, performance.now(), true);
+    return true;
+  }
+
+  /** Applies one input (from the keyboard or a replay) and updates the DOM. */
+  private apply(k: string, now: number, live: boolean) {
+    const eng = this.engine;
+    const ch: Change | null =
+      k === BACKSPACE || k === WORD_BACKSPACE ? eng.backspace(k === WORD_BACKSPACE, now) : eng.input(k, now);
+    if (!ch) return;
 
     if (eng.started && !this.ticker && !eng.done) this.start();
-    if (e.key !== "Backspace") playKey(this.settings().sound, ch.error);
+    if (live && k !== BACKSPACE && k !== WORD_BACKSPACE) playKey(this.settings().sound, ch.error);
 
-    for (const i of ch.changed) {
-      const st = eng.state[i];
-      this.spans[i].className = this.base[i] + (st === St.Ok ? " ok" : st === St.Err ? " err" : "");
-    }
-    if (ch.flash !== undefined && this.spans[ch.flash]) {
-      const el = this.spans[ch.flash];
-      el.classList.remove("flash");
-      void el.offsetWidth; // restart animation
-      el.classList.add("flash");
-    }
+    for (const i of ch.changed) this.paint(i);
+    if (ch.extras) this.renderExtras();
+    if (ch.flash !== undefined && this.spans[ch.flash]) retrigger(this.spans[ch.flash], "flash-a", "flash-b");
+    if (ch.error) retrigger(this.caret, "bad-a", "bad-b");
 
     // classList.add on an existing class still invalidates style, so guard it
     if (this.idle) {
@@ -184,29 +191,95 @@ export class TypingView {
       this.caret.classList.add("idle");
       this.idle = true;
     }, 700);
-    if (!document.body.classList.contains("focus")) document.body.classList.add("focus");
+    if (live) this.setFocusMode(true);
 
     this.place(true);
     if (eng.done) this.finish();
-    return true;
+  }
+
+  private paint(i: number) {
+    const eng = this.engine;
+    const st = eng.state[i];
+    let cls = this.base[i];
+    if (st === St.Ok) cls += eng.wasErr[i] ? " ok fix" : " ok";
+    // the expected char waiting behind wrong chars
+    else if (i === eng.pos && eng.extras.length) cls += " blocked";
+    this.spans[i].className = cls;
+  }
+
+  /** Wrong chars live in one span in front of the expected char, so the rest
+   *  of the line shifts right by itself: no layout math needed. */
+  private renderExtras() {
+    const eng = this.engine;
+    const target = this.spans[eng.pos];
+    if (!eng.extras.length || !target) {
+      this.extraEl?.remove();
+      this.extraEl = null;
+      return;
+    }
+    if (!this.extraEl) {
+      this.extraEl = document.createElement("span");
+      this.extraEl.className = "extra";
+    }
+    if (this.extraEl.nextSibling !== target) target.before(this.extraEl);
+    // shown exactly as typed: a stray space is a red box (from .extra's background)
+    this.extraEl.textContent = eng.extras.join("");
+    retrigger(this.extraEl, "pop-a", "pop-b");
+  }
+
+  /** Mouse moved: bring the chrome back. */
+  leaveFocus() {
+    this.setFocusMode(false);
+  }
+
+  private setFocusMode(on: boolean) {
+    if (this.focused === on) return;
+    this.focused = on;
+    document.body.classList.toggle("focus", on);
   }
 
   private start() {
     this.test.classList.add("running");
-    this.ticker = window.setInterval(() => this.updateLive(performance.now()), 200);
+    this.ticker = window.setInterval(() => this.updateLive(performance.now()), 250);
   }
 
   private finish() {
-    clearInterval(this.ticker);
-    this.ticker = 0;
+    this.stop();
     this.test.classList.remove("running");
-    document.body.classList.remove("focus");
+    this.setFocusMode(false);
     this.onFinish(this.engine);
   }
 
   stop() {
     clearInterval(this.ticker);
     this.ticker = 0;
+  }
+
+  /* ---------- replay ---------- */
+
+  /** Re-types a recorded run with its original timing. */
+  replay(snippet: Snippet, events: InputEvent[], speed = 1) {
+    this.load(snippet);
+    this.replaying = true;
+    this.test.classList.add("replaying");
+    let i = 0;
+    const t0 = performance.now();
+    const tick = () => {
+      const elapsed = (performance.now() - t0) * speed;
+      // replay time base: engine timestamps are relative to its own start
+      while (i < events.length && events[i].t <= elapsed) {
+        this.apply(events[i].k, t0 + events[i].t / speed, false);
+        i++;
+      }
+      if (i < events.length && this.replaying) this.replayRaf = requestAnimationFrame(tick);
+    };
+    this.replayRaf = requestAnimationFrame(tick);
+  }
+
+  stopReplay() {
+    cancelAnimationFrame(this.replayRaf);
+    this.replaying = false;
+    this.test.classList.remove("replaying");
   }
 
   private updateLive(now: number) {
@@ -223,7 +296,8 @@ export class TypingView {
     const e = this.engine;
     const pos = Math.min(e.pos, e.text.length);
     const line = this.lineOf[pos];
-    const col = this.colOf[pos];
+    // pending wrong chars push the caret (and the line) to the right
+    const col = this.colOf[pos] + e.extras.length;
     const x = this.gutter + col * this.cw;
     const y = line * this.lh;
 
@@ -234,17 +308,29 @@ export class TypingView {
       requestAnimationFrame(() => this.caret.classList.add("smooth"));
     }
 
+    let moved = false;
     if (line !== this.curRow) {
       this.rows[this.curRow]?.classList.remove("cur");
       this.rows[line]?.classList.add("cur");
       this.curRow = line;
       const visible = this.settings().lines;
       const maxTop = Math.max(0, this.rows.length - visible);
-      const top = Math.min(maxTop, Math.max(0, line - Math.floor(visible / 3)));
+      this.top = Math.min(maxTop, Math.max(0, line - Math.floor(visible / 3)));
+      this.viewport.classList.toggle("top-edge", this.top === 0);
+      moved = true;
+    }
+    // Big fonts: lines can be wider than the viewport. Keep the caret
+    // visible by sliding left once it gets near the right edge.
+    const room = this.viewW - 6 * this.cw;
+    const sx = x > room ? Math.ceil(x - room + 2 * this.cw) : 0;
+    if (sx !== this.sx) {
+      this.sx = sx;
+      moved = true;
+    }
+    if (moved) {
       if (!animate) this.inner.style.transition = "none";
-      this.inner.style.transform = `translateY(${-top * this.lh}px)`;
+      this.inner.style.transform = `translate(${-this.sx}px, ${-this.top * this.lh}px)`;
       if (!animate) requestAnimationFrame(() => (this.inner.style.transition = ""));
-      this.viewport.classList.toggle("top-edge", top === 0);
     }
 
     const nl = this.spans[pos];
