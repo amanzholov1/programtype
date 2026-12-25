@@ -28,6 +28,7 @@ import { TypingView } from "./typing";
 import { activeModal, levelDots, openPalette, openPicker, openSettings, renderResult, type Command } from "./ui";
 
 const $ = (id: string) => document.getElementById(id)!;
+const editorEl = $("editor");
 
 let settings: Settings = loadSettings();
 const snippets = allSnippets();
@@ -194,14 +195,27 @@ function randomUnit(): Snippet {
   return list[Math.floor(Math.random() * list.length)];
 }
 
+// What the user would type for a unit (text + skip mask) only changes with
+// these settings, so weak mode tokenizes each fragment once, not per pick.
+const typedCache = new Map<string, { code: string; skip: Uint8Array }>();
+function typedOf(u: Snippet) {
+  const key = `${u.id}|${settings.sqlCase}|${settings.skipComments}`;
+  let v = typedCache.get(key);
+  if (!v) {
+    const code = codeFor(u, settings.sqlCase);
+    v = { code, skip: buildSkipMask(code, tokenize(code, u.lang), settings.skipComments) };
+    typedCache.set(key, v);
+  }
+  return v;
+}
+
 /** Picks among the fragments that score worst against your key stats. */
 function weakPick(list: Snippet[]): Snippet | null {
   const sc = makeScorer(loadKeyStats());
   if (sc.strokes < WEAK_MIN_STROKES) return null;
   const scored = list
     .map((u) => {
-      const code = codeFor(u, settings.sqlCase);
-      const skip = buildSkipMask(code, tokenize(code, u.lang), settings.skipComments);
+      const { code, skip } = typedOf(u);
       return { u, w: textWeakness(code, skip, sc) };
     })
     .sort((a, b) => b.w - a.w)
@@ -455,7 +469,8 @@ window.addEventListener("keydown", (e) => {
     modal.key(e);
     return;
   }
-  $("editor").classList.remove("blurred");
+  // checked first: classList.remove on every key would invalidate style
+  if (editorEl.classList.contains("blurred")) editorEl.classList.remove("blurred");
 
   if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K" || e.code === "KeyK")) {
     e.preventDefault();
@@ -577,6 +592,8 @@ const last = settings.lastSnippet ? fits(findUnit(settings.lastSnippet)) : undef
 // load it explicitly, otherwise the char width is measured on a fallback.
 applyFont(settings.font).then(() => {
   load(fromHash ?? last ?? randomUnit());
+  // time from navigation to the first snippet on screen (devtools: Performance)
+  performance.mark("pt:ready");
   if (isTouch()) touchHint();
   else if (!document.hasFocus()) $("editor").classList.add("blurred");
 });

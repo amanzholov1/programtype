@@ -1,10 +1,10 @@
 import { bigramLabel, errRate, keyLabel, type KeyStats } from "./keystats";
 import { displayTitle, LANG_LABEL, LANGS, type Lang, type Snippet } from "./snippets";
 import type { Result } from "./stats";
-import { FONT_SIZES, FONTS, LINE_COUNTS } from "./fonts";
+import { FONT_SIZES, FONTS, LINE_COUNTS, loadAllFontCss } from "./fonts";
 import { t, UI_LANG_LABEL, UI_LANGS } from "./i18n";
 import { THEMES } from "./themes";
-import { bestFor, loadResults, type Settings } from "./storage";
+import { bestMap, type Settings } from "./storage";
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -157,7 +157,7 @@ export function openPicker(
   );
   const input = modal.querySelector("input")!;
   const body = modal.querySelector(".modal-body") as HTMLElement;
-  const results = loadResults();
+  const bests = bestMap();
   const order = [lang, ...LANGS.filter((l) => l !== lang)];
   let items: PickItem[] = [];
   let sel = 0;
@@ -178,7 +178,7 @@ export function openPicker(
       html += `<div class="pick-group">${LANG_LABEL[l]}</div>`;
       for (const s of group) {
         const i = items.push({ kind: "snippet", s }) - 1;
-        const best = bestFor(s.id, results);
+        const best = bests.get(s.id) ?? 0;
         html += `<button class="pick" data-i="${i}">
           <span class="pick-level">${levelDots(s.level)}</span>
           <span><span class="name ${s.id === current.id ? "cur" : ""}">${esc(s.title)}${s.part ? ` <span class="part">› ${esc(s.part)}</span>` : ""}</span><span class="tags">${esc(s.tags.join(" · "))}</span></span>
@@ -283,6 +283,7 @@ export function openSettings(get: () => Settings, onChange: (patch: Partial<Sett
 
   const { modal, close } = mount(`<div class="modal-head"></div><div class="modal-body"></div>`);
   const head = modal.querySelector(".modal-head") as HTMLElement;
+  void loadAllFontCss(); // font buttons preview each font in its own face
   const body = modal.querySelector(".modal-body") as HTMLElement;
 
   let current = rows();

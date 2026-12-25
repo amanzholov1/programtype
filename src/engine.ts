@@ -94,6 +94,7 @@ export class Engine {
   strokes: Keystroke[] = [];
   events: InputEvent[] = [];
   correct = 0; // chars currently in Ok state
+  okStrokes = 0; // keystrokes that hit the expected char
   /** 1 once a position was ever typed wrong: correct-after-error = "fixed". */
   readonly wasErr: Uint8Array;
   /**
@@ -160,6 +161,7 @@ export class Engine {
 
     const ok = ch === expected;
     this.strokes.push({ t, ok, exp: expected });
+    if (ok) this.okStrokes++;
     if (ok) {
       this.set(i, St.Ok);
       this.pos = this.next(i + 1);

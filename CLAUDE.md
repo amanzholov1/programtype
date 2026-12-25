@@ -8,6 +8,8 @@ the hot path (one keystroke → DOM update) must stay allocation-light and layou
 
 - `npm run dev` — dev server on :5173
 - `npm run dev:phone` — same, reachable from other devices on the LAN (to test on a phone)
+- `npm start` / `npm run start:phone` — production build + preview on :5173 (same origin as dev,
+  so localStorage data carries over). Use this for daily typing: 8 requests instead of ~80.
 - `npm test` — vitest (engine, tokenizer, snippet parsing)
 - `npm run build` — `tsc --noEmit` + vite build
 - `npm run check:snippets [go|python|sql]` — proves every snippet is valid code:

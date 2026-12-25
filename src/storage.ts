@@ -96,6 +96,13 @@ export function saveResult(r: SavedResult) {
   localStorage.setItem(K_RESULTS, JSON.stringify(all.slice(-2000)));
 }
 
+/** Best wpm per snippet id, in one pass over the history. */
+export function bestMap(results = loadResults()): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const r of results) if (r.wpm > (m.get(r.snippet) ?? 0)) m.set(r.snippet, r.wpm);
+  return m;
+}
+
 export function bestFor(snippet: string, results = loadResults()): number {
   let best = 0;
   for (const r of results) if (r.snippet === snippet && r.wpm > best) best = r.wpm;

@@ -2,7 +2,7 @@ import { BACKSPACE, Engine, St, WORD_BACKSPACE, type Change, type InputEvent } f
 import { tokenize } from "./highlight";
 import { playKey } from "./sound";
 import { codeFor } from "./sqlcase";
-import { liveAcc, liveWpm } from "./stats";
+import { liveWpm } from "./stats";
 import type { Snippet } from "./snippets";
 import type { Settings } from "./storage";
 
@@ -303,7 +303,8 @@ export class TypingView {
     const e = this.engine;
     const elapsed = e.started ? now - e.startAt : 0;
     $("live-wpm").textContent = String(e.started ? liveWpm(e.correct, e.startAt, now) : 0);
-    $("live-acc").textContent = String(liveAcc(e.strokes));
+    const n = e.strokes.length;
+    $("live-acc").textContent = String(n ? Math.floor((e.okStrokes / n) * 100) : 100);
     const sec = Math.floor(elapsed / 1000);
     $("live-time").textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
   }

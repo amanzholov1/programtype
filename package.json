@@ -9,10 +9,13 @@
     "preview": "vite preview",
     "test": "vitest run",
     "check:snippets": "bash scripts/check-snippets.sh",
-    "dev:phone": "vite --host"
+    "dev:phone": "vite --host",
+    "start": "vite build && vite preview --port 5173 --strictPort",
+    "start:phone": "vite build && vite preview --host --port 5173 --strictPort"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
