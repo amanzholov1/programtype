@@ -2,11 +2,14 @@ import type { Lang } from "./snippets";
 
 export type CaretStyle = "line" | "block" | "underline";
 export type SoundKind = "off" | "click" | "thock";
+/** file: whole snippet; fragment: one function/statement; weak: fragments that hit your weak keys */
+export type Mode = "file" | "fragment" | "weak";
 
 export interface Settings {
   theme: string;
   lang: Lang;
   level: 0 | 1 | 2 | 3; // 0 = all
+  mode: Mode;
   skipComments: boolean;
   strict: boolean;
   syntax: boolean;
@@ -23,6 +26,7 @@ export const DEFAULTS: Settings = {
   theme: "ink",
   lang: "go",
   level: 0,
+  mode: "file",
   skipComments: true,
   strict: false,
   syntax: true,
@@ -36,6 +40,8 @@ export const DEFAULTS: Settings = {
 
 export interface SavedResult {
   snippet: string;
+  title?: string;
+  mode?: Mode;
   lang: Lang;
   wpm: number;
   raw: number;

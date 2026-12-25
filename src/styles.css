@@ -107,7 +107,8 @@ button {
   background: color-mix(in srgb, var(--sub) 25%, transparent);
 }
 .bar button {
-  padding: 4px 9px;
+  padding: 4px 7px;
+  white-space: nowrap;
   border-radius: 6px;
   color: var(--sub);
   transition: color 0.15s ease, background-color 0.15s ease;
@@ -818,4 +819,231 @@ body.focus .snippet-btn {
     transition-duration: 0s !important;
     animation-duration: 0s !important;
   }
+}
+
+/* ---------- fragments / weak mode ---------- */
+
+.snippet-part {
+  color: var(--sub);
+}
+.pick .part {
+  color: var(--sub);
+}
+.targets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  margin-right: 24px;
+  font-size: 13px;
+  color: var(--sub);
+  transition: opacity 0.3s ease;
+}
+.targets b {
+  color: var(--accent);
+  font-weight: 400;
+}
+.targets kbd {
+  color: var(--err);
+  font-size: 13px;
+}
+body.focus .targets {
+  opacity: 0;
+}
+
+.trouble {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  font-size: 14px;
+}
+.trouble .label {
+  color: var(--sub);
+  margin-right: 2px;
+}
+.trouble .label + .tk {
+  margin-left: 0;
+}
+.trouble .tk + .label {
+  margin-left: 18px;
+}
+.tk {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+}
+.tk kbd {
+  font-size: 13px;
+  color: var(--err);
+}
+.tk small {
+  color: var(--sub);
+  font-size: 11px;
+}
+
+/* ---------- stats modal ---------- */
+
+.modal.wide {
+  width: min(940px, calc(100vw - 32px));
+  max-height: 84vh;
+}
+.overlay:has(.modal.wide) {
+  padding-top: 6vh;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 12px 14px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--sub) 14%, transparent);
+}
+.tabs button {
+  padding: 6px 12px;
+  border-radius: 7px;
+  color: var(--sub);
+  font-size: 14px;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.tabs button:hover {
+  color: var(--text);
+}
+.tabs button.on {
+  color: var(--text);
+  background: color-mix(in srgb, var(--sub) 14%, transparent);
+}
+.section-title {
+  padding: 14px 14px 6px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sub);
+}
+.legend {
+  display: flex;
+  gap: 16px;
+  padding: 0 14px 6px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+}
+.pchart {
+  display: block;
+  width: calc(100% - 28px);
+  height: 200px;
+  margin: 0 14px 4px;
+}
+.empty.small {
+  padding: 8px 14px;
+  font-size: 12px;
+  text-align: left;
+}
+
+.kb-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+}
+.kb-head .hint {
+  font-size: 12px;
+  color: var(--sub);
+}
+.kb {
+  --keybg: color-mix(in srgb, var(--sub) 10%, var(--panel));
+  --u: 52px;
+  display: grid;
+  gap: 6px;
+  justify-content: center;
+  padding: 6px 14px 10px;
+}
+.kb-row {
+  display: flex;
+  gap: 6px;
+}
+.kb-row.r1 { padding-left: calc(var(--u) * 0.5); }
+.kb-row.r2 { padding-left: calc(var(--u) * 0.75); }
+.kb-row.r3 { padding-left: calc(var(--u) * 1.25); }
+.kb-row.r4 { justify-content: center; }
+.key {
+  position: relative;
+  width: var(--u);
+  height: var(--u);
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  color: var(--text);
+  cursor: default;
+  transition: transform 0.12s ease;
+}
+.key:hover {
+  transform: translateY(-2px);
+}
+.key.enter {
+  width: calc(var(--u) * 1.6);
+  font-size: 11px;
+}
+.key.space {
+  width: calc(var(--u) * 6);
+  font-size: 11px;
+}
+.key.few {
+  color: var(--sub);
+}
+.key .sh {
+  position: absolute;
+  top: 4px;
+  left: 7px;
+  font-size: 10px;
+  color: var(--sub);
+}
+.key .kv {
+  position: absolute;
+  bottom: 3px;
+  right: 6px;
+  font-size: 9.5px;
+  color: color-mix(in srgb, var(--text) 70%, transparent);
+}
+.klists {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px 12px;
+  padding: 0 0 12px;
+}
+.klist .section-title {
+  padding-left: 4px;
+}
+.krow {
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  font-size: 13px;
+  color: var(--text);
+}
+.krow kbd {
+  justify-self: start;
+  font-size: 13px;
+  white-space: pre;
+}
+.krow small {
+  color: var(--sub);
+  font-size: 11px;
+}
+.klists {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+@media (max-width: 860px) {
+  .klists { grid-template-columns: repeat(2, 1fr); }
+  .kb { --u: 34px; }
 }

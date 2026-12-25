@@ -28,8 +28,17 @@ the hot path (one keystroke → DOM update) must stay allocation-light and layou
   Caret/scroll positions are arithmetic (col × char width, line × line height); never read
   layout per keystroke. Maps physical keys to US layout so Cyrillic layout still works.
 - `src/stats.ts` — wpm (correct chars / 5 / min), raw, accuracy, per-second series, consistency.
-- `src/ui.ts` — result screen (SVG chart), picker / settings / stats modals.
-- `src/storage.ts` — settings + results in localStorage (`pt:settings`, `pt:results`).
+- `src/fragments.ts` — splits a snippet into drills (Go top-level decls, Python def/class with long
+  classes split into methods, SQL statements keeping `$$` bodies and BEGIN…COMMIT together).
+  Fragment ids are `lang/name@N`; tiny pieces merge with neighbours (min 3 non-blank lines).
+- `src/keystats.ts` — per-char and per-bigram [tries, misses, ms, timed] from keystrokes
+  (gaps > 1.5s ignored). Scorer: 1.0 = your average, smoothed towards the mean. Drives weak mode.
+- Modes (`settings.mode`): file / fragment / weak (top 10 weakest fragments, weighted pick;
+  needs 300 recorded keystrokes first).
+- `src/ui.ts` — result screen (SVG chart, trouble keys), picker / settings modals, modal helpers.
+- `src/statsview.ts` — stats modal: overview, progress charts, keyboard heatmap + weak lists.
+- `src/storage.ts` — localStorage: `pt:settings`, `pt:results`, plus `pt:keys` (keystats.ts).
+  Runs under 10 strokes or above 300 wpm are not saved.
 - `src/themes.ts` — themes as data, applied as CSS variables.
 
 ## Snippet rules

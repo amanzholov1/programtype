@@ -1,14 +1,15 @@
-import { LANG_LABEL, LANGS, LEVEL_LABEL, type Lang, type Snippet } from "./snippets";
+import { bigramLabel, errRate, keyLabel, type KeyStats } from "./keystats";
+import { displayTitle, LANG_LABEL, LANGS, LEVEL_LABEL, type Lang, type Snippet } from "./snippets";
 import type { Result } from "./stats";
 import { THEMES } from "./themes";
-import { bestFor, loadResults, type SavedResult, type Settings } from "./storage";
+import { bestFor, loadResults, type Settings } from "./storage";
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export const levelDots = (l: number) =>
   [1, 2, 3].map((i) => `<i class="${i <= l ? "on" : ""}"></i>`).join("");
 
-const fmtTime = (ms: number) => {
+export const fmtTime = (ms: number) => {
   const s = Math.round(ms / 1000);
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
 };
@@ -63,7 +64,25 @@ function chart(r: Result): string {
   </svg>`;
 }
 
-export function renderResult(el: HTMLElement, r: Result, sn: Snippet, prevBest: number) {
+/** Keys and pairs that cost the most in this run. */
+function troubleKeys(keys: KeyStats): string {
+  const missed = Object.entries(keys.chars)
+    .filter(([, s]) => s[1] > 0)
+    .sort((a, b) => b[1][1] - a[1][1] || errRate(b[1]) - errRate(a[1]))
+    .slice(0, 6);
+  const pairs = Object.entries(keys.bigrams)
+    .filter(([b, s]) => s[1] > 0 && !b.includes("\n"))
+    .sort((a, b) => b[1][1] - a[1][1])
+    .slice(0, 4);
+  if (!missed.length) return `<div class="trouble"><span class="label">clean run: no missed keys</span></div>`;
+  const kbd = (t: string, n: number) => `<span class="tk"><kbd>${esc(t)}</kbd><small>×${n}</small></span>`;
+  return `<div class="trouble">
+    <span class="label">missed</span>${missed.map(([c, s]) => kbd(keyLabel(c), s[1])).join("")}
+    ${pairs.length ? `<span class="label">pairs</span>${pairs.map(([b, s]) => kbd(bigramLabel(b), s[1])).join("")}` : ""}
+  </div>`;
+}
+
+export function renderResult(el: HTMLElement, r: Result, sn: Snippet, prevBest: number, keys: KeyStats) {
   const pb = r.wpm > prevBest && prevBest > 0;
   el.innerHTML = `
     <div class="big">
@@ -72,13 +91,14 @@ export function renderResult(el: HTMLElement, r: Result, sn: Snippet, prevBest: 
     </div>
     ${chart(r)}
     <div class="stats-row">
-      <div class="stat"><div class="label">snippet</div><div class="value"><small>${LANG_LABEL[sn.lang]} ·</small> ${esc(sn.title)}</div></div>
+      <div class="stat"><div class="label">snippet</div><div class="value"><small>${LANG_LABEL[sn.lang]} ·</small> ${esc(sn.title)}${sn.part ? ` <small>› ${esc(sn.part)}</small>` : ""}</div></div>
       <div class="stat"><div class="label">raw</div><div class="value">${r.raw}</div></div>
       <div class="stat"><div class="label">consistency</div><div class="value">${r.consistency}%</div></div>
       <div class="stat"><div class="label">time</div><div class="value">${fmtTime(r.timeMs)}</div></div>
       <div class="stat"><div class="label">chars</div><div class="value">${r.correct}<small>/${r.errors}</small></div></div>
       <div class="stat"><div class="label">best</div><div class="value">${Math.max(prevBest, r.wpm)}</div></div>
     </div>
+    ${troubleKeys(keys)}
     <div class="actions">
       <button class="btn" data-act="repeat"><kbd>tab</kbd> repeat</button>
       <button class="btn" data-act="next"><kbd>enter</kbd> next snippet</button>
@@ -99,12 +119,13 @@ export interface Modal {
 
 let open: Modal | null = null;
 export const activeModal = () => open;
+export const setModal = (m: Modal) => (open = m);
 
-function mount(html: string, onClose?: () => void): { root: HTMLElement; modal: HTMLElement; close: () => void } {
+export function mount(html: string, onClose?: () => void, wide = false): { root: HTMLElement; modal: HTMLElement; close: () => void } {
   const root = document.getElementById("modal-root")!;
   const overlay = document.createElement("div");
   overlay.className = "overlay";
-  overlay.innerHTML = `<div class="modal">${html}</div>`;
+  overlay.innerHTML = `<div class="modal${wide ? " wide" : ""}">${html}</div>`;
   root.appendChild(overlay);
   const close = () => {
     overlay.remove();
@@ -141,13 +162,13 @@ export function openPicker(
   const render = () => {
     const q = input.value.toLowerCase().split(/\s+/).filter(Boolean);
     const match = (s: Snippet) => {
-      const hay = `${s.title} ${s.tags.join(" ")} ${s.lang} ${LANG_LABEL[s.lang]} ${LEVEL_LABEL[s.level]}`.toLowerCase();
+      const hay = `${displayTitle(s)} ${s.tags.join(" ")} ${s.lang} ${LANG_LABEL[s.lang]} ${LEVEL_LABEL[s.level]}`.toLowerCase();
       return q.every((w) => hay.includes(w));
     };
     items = q.length ? [] : [{ kind: "random" }];
     let html = q.length
       ? ""
-      : `<button class="pick" data-i="0"><span>⟳</span><span class="name">random ${LANG_LABEL[lang]} snippet</span><span></span></button>`;
+      : `<button class="pick" data-i="0"><span>⟳</span><span class="name">random ${LANG_LABEL[lang]} ${snippets.some((s) => s.part) ? "fragment" : "snippet"}</span><span></span></button>`;
     for (const l of order) {
       const group = snippets.filter((s) => s.lang === l && match(s));
       if (!group.length) continue;
@@ -157,7 +178,7 @@ export function openPicker(
         const best = bestFor(s.id, results);
         html += `<button class="pick" data-i="${i}">
           <span class="pick-level">${levelDots(s.level)}</span>
-          <span><span class="name ${s.id === current.id ? "cur" : ""}">${esc(s.title)}</span><span class="tags">${esc(s.tags.join(" · "))}</span></span>
+          <span><span class="name ${s.id === current.id ? "cur" : ""}">${esc(s.title)}${s.part ? ` <span class="part">› ${esc(s.part)}</span>` : ""}</span><span class="tags">${esc(s.tags.join(" · "))}</span></span>
           <span class="pbv">${best ? `${best} wpm` : ""}</span>
         </button>`;
       }
@@ -292,63 +313,6 @@ export function openSettings(s: Settings, onChange: (patch: Partial<Settings>) =
   });
 
   render();
-  open = {
-    close,
-    key(e) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        close();
-      }
-    },
-  };
-}
-
-/* ---------------- stats ---------------- */
-
-const ago = (t: number) => {
-  const m = Math.round((Date.now() - t) / 60000);
-  if (m < 1) return "just now";
-  if (m < 60) return `${m}m ago`;
-  const h = Math.round(m / 60);
-  return h < 24 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
-};
-
-export function openStats(snippets: Snippet[]) {
-  const all = loadResults();
-  const title = (id: string) => snippets.find((s) => s.id === id)?.title ?? id;
-  const avg = (rs: SavedResult[], k: "wpm" | "acc") =>
-    rs.length ? Math.round(rs.reduce((a, r) => a + r[k], 0) / rs.length) : 0;
-  const last10 = all.slice(-10);
-  const time = all.reduce((a, r) => a + r.timeMs, 0);
-
-  const cards = [
-    ["tests", String(all.length)],
-    ["time typing", fmtTime(time)],
-    ["avg wpm (last 10)", String(avg(last10, "wpm"))],
-    ["avg acc (last 10)", `${avg(last10, "acc")}%`],
-    ...LANGS.map((l) => {
-      const rs = all.filter((r) => r.lang === l);
-      return [`${LANG_LABEL[l]} best / avg`, rs.length ? `${Math.max(...rs.map((r) => r.wpm))} / ${avg(rs, "wpm")}` : "–"];
-    }),
-  ];
-
-  const recent = all.slice(-15).reverse();
-  const { close } = mount(`<div class="modal-head">stats</div>
-    <div class="modal-body">
-      <div class="stat-grid">${cards
-        .map(([l, v]) => `<div class="stat-card"><div class="label">${l}</div><div class="value">${v}</div></div>`)
-        .join("")}</div>
-      ${
-        recent.length
-          ? `<table class="hist"><tr><th>snippet</th><th>wpm</th><th>acc</th><th>time</th><th></th></tr>${recent
-              .map(
-                (r) =>
-                  `<tr><td>${esc(title(r.snippet))}</td><td class="num">${r.wpm}</td><td>${Math.round(r.acc)}%</td><td>${fmtTime(r.timeMs)}</td><td>${ago(r.date)}</td></tr>`,
-              )
-              .join("")}</table>`
-          : `<div class="empty">no results yet: go type something</div>`
-      }
-    </div>`);
   open = {
     close,
     key(e) {

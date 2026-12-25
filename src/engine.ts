@@ -9,6 +9,7 @@ export const enum St {
 export interface Keystroke {
   t: number; // ms since start
   ok: boolean;
+  exp: string; // the char that was expected at the caret
 }
 
 export interface EngineOpts {
@@ -117,7 +118,7 @@ export class Engine {
     const i = this.pos;
     const expected = this.text[i];
     const ok = ch === expected;
-    this.strokes.push({ t: now - this.startAt, ok });
+    this.strokes.push({ t: now - this.startAt, ok, exp: expected });
 
     // Lines stay in sync: only Enter leaves a line, Enter never leaves early.
     if (!ok && (expected === "\n" || ch === "\n" || this.opts.strict)) {

@@ -20,6 +20,8 @@
           <span class="sep"></span>
           <div class="group" id="levels"></div>
           <span class="sep"></span>
+          <div class="group" id="modes"></div>
+          <span class="sep"></span>
           <div class="group">
             <button class="tog" id="tog-comments" title="skip comments while typing">comments</button>
             <button class="tog" id="tog-strict" title="wrong key does not move the caret">strict</button>
@@ -42,9 +44,11 @@
             <button class="snippet-btn" id="snippet-btn" title="choose snippet (esc)">
               <span class="snippet-lang" id="snippet-lang"></span>
               <span class="snippet-title" id="snippet-title"></span>
+              <span class="snippet-part" id="snippet-part"></span>
               <span class="snippet-level" id="snippet-level"></span>
               <svg viewBox="0 0 24 24" class="chev"><path d="M6 9l6 6 6-6" /></svg>
             </button>
+            <div class="targets" id="targets" hidden></div>
             <div class="live" id="live">
               <span><b id="live-wpm">0</b> wpm</span>
               <span><b id="live-acc">100</b>%</span>

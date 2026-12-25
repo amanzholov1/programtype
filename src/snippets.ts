@@ -8,7 +8,12 @@ export interface Snippet {
   level: Level;
   tags: string[];
   code: string;
+  /** Set on fragments: id of the file snippet and the fragment's name. */
+  parent?: string;
+  part?: string;
 }
+
+export const displayTitle = (s: Snippet) => (s.part ? `${s.title} › ${s.part}` : s.title);
 
 export const LANGS: Lang[] = ["go", "python", "sql"];
 export const LANG_LABEL: Record<Lang, string> = { go: "go", python: "python", sql: "postgres" };
