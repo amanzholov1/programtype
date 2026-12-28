@@ -101,6 +101,8 @@ A failing check blocks the deploy. Commits use the GitHub noreply email (repo-lo
   shrinks when the phone keyboard opens); saved settings untouched. `.touch-bar` buttons
   replace esc / shift+enter / ctrl+o. The on-screen keyboard (`.osk`, not `.kb`: that class is
   the stats heatmap) and its button are hidden on touch screens.
+- Zen: `#btn-zen` in the top icons enters it; `#zen-exit` (fixed corner button, only shown in
+  zen, faint while typing) leaves it. Also in the palette and settings.
 - Keys: esc restart, shift+enter next, ctrl/⌘+o snippets, ctrl/⌘+k palette. Tab is swallowed
   (never restarts: it's pressed by habit when typing code).
 

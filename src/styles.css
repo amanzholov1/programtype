@@ -147,6 +147,7 @@ button {
   background: var(--panel);
 }
 .icon svg,
+.zen-exit svg,
 .chev {
   width: 19px;
   height: 19px;
@@ -1727,4 +1728,34 @@ body.with-kb .osk { animation: fade-in 0.25s ease; }
   0%, 40% { opacity: 1; }
   55%, 85% { opacity: 0.15; }
   100% { opacity: 1; }
+}
+
+/* ---------- zen toggle ---------- */
+
+/* the way out of zen: a quiet corner button, clear on hover, faint while typing */
+.zen-exit {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: 5;
+  display: none;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--sub);
+  opacity: 0.45;
+  transition: opacity 0.2s ease, color 0.15s ease, background-color 0.15s ease;
+}
+body.zen .zen-exit { display: grid; animation: fade-in 0.3s ease; }
+.zen-exit:hover,
+.zen-exit:focus-visible {
+  opacity: 1;
+  color: var(--text);
+  background: var(--panel);
+}
+body.zen.focus .zen-exit { opacity: 0.12; }
+@media (hover: none) {
+  /* phones: no hover to reveal it, keep it readable */
+  .zen-exit { opacity: 0.7; }
 }

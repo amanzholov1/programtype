@@ -480,6 +480,8 @@ $("snippet-btn").addEventListener("click", pick);
 $("btn-settings").addEventListener("click", settingsModal);
 $("btn-theme").addEventListener("click", toggleTheme);
 $("btn-kb").addEventListener("click", () => update({ keyboard: !settings.keyboard }));
+$("btn-zen").addEventListener("click", () => update({ zen: true }));
+$("zen-exit").addEventListener("click", () => update({ zen: false }));
 
 /** Sun / moon button: jump to the last used theme of the other kind. */
 function toggleTheme() {
