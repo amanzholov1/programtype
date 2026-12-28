@@ -1,7 +1,7 @@
 import { applyFont, FONT_SIZES, FONTS } from "./fonts";
 import "./styles.css";
 
-import { DRILL_KINDS, makeDrill, type DrillKind } from "./drills";
+import { DRILL_KINDS, KEY_GROUPS, makeDrill, type DrillKind } from "./drills";
 import { buildSkipMask, type InputEvent } from "./engine";
 import { fragmentsOf } from "./fragments";
 import { tokenize } from "./highlight";
@@ -20,23 +20,28 @@ import {
 import { allSnippets, displayTitle, LANG_LABEL, LANGS, type Snippet } from "./snippets";
 import { codeFor, recaseSql } from "./sqlcase";
 import { computeResult, type Result } from "./stats";
-import { bestFor, loadSettings, saveResult, saveSettings, type Mode, type Settings } from "./storage";
+import { bestFor, DEFAULTS, loadSettings, saveResult, saveSettings, type CodeMode, type Mode, type Settings } from "./storage";
 import { openStats } from "./statsview";
-import { applyTheme, THEMES } from "./themes";
+import { applyTheme, themeOf, THEMES } from "./themes";
 import { isTouch, setupIme } from "./ime";
 import { TypingView } from "./typing";
-import { activeModal, levelDots, openPalette, openPicker, openSettings, renderResult, type Command } from "./ui";
+import { FINGER_KEYS, isIso, isMac, OnScreenKeyboard, type Finger } from "./keyboard";
+import { activeModal, levelDots, openCharPicker, openPalette, openPicker, openSettings, renderResult, type Command } from "./ui";
 
 const $ = (id: string) => document.getElementById(id)!;
 const editorEl = $("editor");
 
 let settings: Settings = loadSettings();
 const snippets = allSnippets();
-// Phones: the code has to fit above the on-screen keyboard, so cap size and
-// line count there. The saved desktop settings are left untouched.
+// Phones: font size is capped at 15px. Everywhere: the line count is capped so
+// the code (and any keyboard, on-screen or the phone's own) fits the window
+// without scrolling; see fitLines(). Saved settings are never touched.
 const narrow = () => matchMedia("(max-width: 640px)").matches;
+let fitCap = Infinity;
 const effective = (): Settings =>
-  narrow() ? { ...settings, fontSize: Math.min(settings.fontSize, 15), lines: Math.min(settings.lines, 9) } : settings;
+  narrow()
+    ? { ...settings, fontSize: Math.min(settings.fontSize, 15), lines: Math.max(4, Math.min(settings.lines, fitCap)) }
+    : { ...settings, lines: Math.max(4, Math.min(settings.lines, fitCap)) };
 const view = new TypingView(effective);
 let current: Snippet;
 let showingResult = false;
@@ -51,7 +56,10 @@ interface LastRun {
 }
 let lastRun: LastRun | null = null;
 
-const MODES: Mode[] = ["file", "fragment", "weak", "drill"];
+const MODES: CodeMode[] = ["file", "fragment", "weak"];
+const drillOpts = () => ({ chars: settings.trainChars, group: settings.keysGroup });
+/** Leave the train area for the code mode used last. */
+const toCode = (): Partial<Settings> => (settings.mode === "drill" ? { mode: settings.codeMode } : {});
 const modeHint = (m: Mode) => t(`modeHint.${m}`);
 const levelName = (l: 0 | 1 | 2 | 3) => t(l ? `level.${l}` : "level.all");
 /** Drills have no file title: build a translated one. */
@@ -68,14 +76,33 @@ function applyVisualSettings() {
   const eff = effective();
   root.setProperty("--fs", `${eff.fontSize}px`);
   root.setProperty("--lines", String(eff.lines));
-  document.documentElement.style.colorScheme = settings.theme === "paper" ? "light" : "dark";
   document.body.classList.toggle("zen", settings.zen);
+  document.body.classList.toggle("with-kb", settings.keyboard);
+  kb.setLayout(settings.kbLayout, fingerName);
+  if (settings.keyboard) kb.next(view.expected);
 }
 
 function update(patch: Partial<Settings>) {
   const prev = settings;
   settings = { ...settings, ...patch };
+  if (patch.mode && patch.mode !== "drill") settings.codeMode = patch.mode;
+  // remember the last theme of each kind for the light/dark toggle
+  if (patch.theme) settings[themeOf(patch.theme).light ? "lightTheme" : "darkTheme"] = patch.theme;
   saveSettings(settings);
+  // state changes now (open modals read it right away); the page redraw crossfades
+  smoothly(() => redraw(prev));
+}
+
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+/** Crossfade a page change (theme, area, keyboard, …) with the View Transitions API.
+ *  Never mid-run: the snapshot would freeze the code under the caret for a moment. */
+function smoothly(fn: () => void) {
+  const midRun = !showingResult && view.engine?.started && !view.engine.done;
+  if (!document.startViewTransition || reducedMotion.matches || midRun) return fn();
+  document.startViewTransition(fn);
+}
+
+function redraw(prev: Settings) {
   applyVisualSettings();
   if (prev.uiLang !== settings.uiLang) applyLanguage();
   renderBar();
@@ -90,15 +117,56 @@ function update(patch: Partial<Settings>) {
   );
   if (prev.mode !== settings.mode) {
     load(switchMode(prev.mode));
-  } else if (settings.mode === "drill" && prev.drill !== settings.drill) {
-    load(makeDrill(settings.drill));
+  } else if (
+    settings.mode === "drill" &&
+    (prev.drill !== settings.drill || prev.keysGroup !== settings.keysGroup || prev.trainChars !== settings.trainChars)
+  ) {
+    load(makeDrill(settings.drill, drillOpts()));
   } else if (prev.lang !== settings.lang || (prev.level !== settings.level && !inPool(current))) {
     load(randomUnit());
   } else if (needsReload && !showingResult) {
     // fonts may need a frame to apply the new size before measuring
     requestAnimationFrame(() => load(current));
   }
+  if (prev.keyboard !== settings.keyboard || prev.fontSize !== settings.fontSize || prev.lines !== settings.lines)
+    requestAnimationFrame(fitLines);
 }
+
+/* ---------- fit to window ---------- */
+
+/** Largest line count that fits the window with everything else on screen.
+ *  Only ever lowers the user's choice; never touches saved settings. */
+function fitLines() {
+  // phones too: lines fill the screen, and shrink when the on-screen keyboard
+  // opens (the viewport resizes, see interactive-widget in index.html)
+  if (showingResult || !current) return;
+  const editor = $("editor");
+  const main = document.querySelector("main") as HTMLElement;
+  const test = $("test");
+  const cs = getComputedStyle(main);
+  // space main has left over (it is the 1fr row) minus any page overflow
+  const spare = main.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - test.offsetHeight;
+  const free = spare - (document.documentElement.scrollHeight - document.documentElement.clientHeight);
+  const lh = effective().fontSize * 1.75;
+  const cap = Math.floor((editor.offsetHeight + free) / lh);
+  const next = cap >= settings.lines ? Infinity : cap;
+  if (next === fitCap) return;
+  fitCap = next;
+  applyVisualSettings();
+  view.relayout();
+}
+
+/* ---------- on-screen keyboard ---------- */
+
+const kb = new OnScreenKeyboard($("kb"));
+const fingerName = (f: Finger) => t(`finger.${FINGER_KEYS[f]}`);
+let pressedCode = "";
+view.onStep = (error) => {
+  if (!settings.keyboard) return;
+  if (pressedCode) kb.press(pressedCode, !error);
+  pressedCode = "";
+  kb.next(view.expected);
+};
 
 /** Re-renders every translated piece of UI after a language switch. */
 function applyLanguage() {
@@ -118,6 +186,19 @@ function applyLanguage() {
 
 function renderBar() {
   const drill = settings.mode === "drill";
+  $("area").innerHTML = (["code", "train"] as const)
+    .map((a) => `<button data-area="${a}" class="${(a === "train") === drill ? "on" : ""}" title="${t(`area.${a}Hint`)}">${t(`area.${a}`)}</button>`)
+    .join("");
+  for (const id of ["langs", "levels", "modes", "code-togs", "sep-levels"]) $(id).hidden = drill;
+  const opts = $("train-opts");
+  opts.hidden = !drill || settings.drill === "words" || settings.drill === "digits";
+  const n = settings.trainChars.length;
+  opts.innerHTML =
+    (settings.drill === "keys"
+      ? KEY_GROUPS.map((g) => `<button data-group="${g}" class="${settings.keysGroup === g ? "on" : ""}">${t("train.group", { n: g })}</button>`).join("") +
+        `<span class="sep"></span>`
+      : "") +
+    `<button id="train-chars" class="${n ? "on" : ""}">${n ? t("train.chars", { n }) : t("train.charsAll")}</button>`;
   $("langs").innerHTML = LANGS.map(
     (l) => `<button data-lang="${l}" class="${settings.lang === l && !drill ? "on" : ""}">${LANG_LABEL[l]}</button>`,
   ).join("");
@@ -130,7 +211,7 @@ function renderBar() {
     .join("");
   $("drills").hidden = !drill;
   $("drills").innerHTML = DRILL_KINDS.map(
-    (d) => `<button data-drill="${d}" class="${settings.drill === d ? "on" : ""}">${t(`drill.${d}`)}</button>`,
+    (d) => `<button data-drill="${d}" class="${settings.drill === d ? "on" : ""}" title="${t(`drillHint.${d}`)}">${t(`drill.${d}`)}</button>`,
   ).join("");
   $("modes").innerHTML = MODES.map(
     (m) => `<button data-mode="${m}" class="${settings.mode === m ? "on" : ""}" title="${modeHint(m)}">${t(`mode.${m}`)}</button>`,
@@ -149,8 +230,11 @@ $("bar").addEventListener("click", (e) => {
   if (!b) return;
   if (b.dataset.lang) {
     // picking a language leaves the drill: drills have no language
-    update({ lang: b.dataset.lang as Settings["lang"], ...(settings.mode === "drill" ? { mode: "file" as Mode } : {}) });
-  } else if (b.dataset.mode) update({ mode: b.dataset.mode as Mode });
+    update({ lang: b.dataset.lang as Settings["lang"], ...toCode() });
+  } else if (b.dataset.area) update(b.dataset.area === "train" ? { mode: "drill" } : toCode());
+  else if (b.dataset.group) update({ keysGroup: Number(b.dataset.group) as Settings["keysGroup"] });
+  else if (b.id === "train-chars") openCharPicker(() => settings.trainChars, (chars) => update({ trainChars: chars }));
+  else if (b.dataset.mode) update({ mode: b.dataset.mode as Mode });
   else if (b.dataset.drill) update({ drill: b.dataset.drill as DrillKind });
   else if (b.dataset.level) update({ level: Number(b.dataset.level) as Settings["level"] });
   else if (b.id === "tog-comments") update({ skipComments: !settings.skipComments });
@@ -168,7 +252,7 @@ const units = (list: Snippet[] = snippets) => (settings.mode === "file" ? list :
 function findUnit(id: string): Snippet | undefined {
   if (id.startsWith("drill/")) {
     const kind = id.slice(6) as DrillKind;
-    return DRILL_KINDS.includes(kind) ? makeDrill(kind) : undefined;
+    return DRILL_KINDS.includes(kind) ? makeDrill(kind, drillOpts()) : undefined;
   }
   const [file] = id.split("@");
   const s = snippets.find((x) => x.id === file);
@@ -186,7 +270,7 @@ function candidates(): Snippet[] {
 }
 
 function randomUnit(): Snippet {
-  if (settings.mode === "drill") return makeDrill(settings.drill);
+  if (settings.mode === "drill") return makeDrill(settings.drill, drillOpts());
   const list = candidates();
   if (settings.mode === "weak") {
     const weak = weakPick(list);
@@ -232,7 +316,7 @@ function weakPick(list: Snippet[]): Snippet | null {
 
 /** Keep context when switching mode: file <-> fragments of the same file. */
 function switchMode(prev: Mode): Snippet {
-  if (settings.mode === "drill") return makeDrill(settings.drill);
+  if (settings.mode === "drill") return makeDrill(settings.drill, drillOpts());
   if (!current || current.drill) return randomUnit();
   const file = findUnit(current.parent ?? current.id)!;
   if (settings.mode === "file") return file;
@@ -251,9 +335,17 @@ function renderTargets() {
     el.hidden = true;
     return;
   }
+  el.hidden = false;
+  if (settings.mode === "drill" && settings.drill === "keys") {
+    el.textContent = t("test.slow");
+    return;
+  }
+  if (settings.mode === "drill" && settings.drill === "words") {
+    el.hidden = true;
+    return;
+  }
   const ks = loadKeyStats();
   const sc = makeScorer(ks);
-  el.hidden = false;
   if (sc.strokes < WEAK_MIN_STROKES) {
     const vars = { n: sc.strokes, max: WEAK_MIN_STROKES };
     el.innerHTML = t(settings.mode === "drill" ? "targets.random" : "targets.collecting", vars);
@@ -290,6 +382,7 @@ function load(s: Snippet) {
   renderTargets();
   history.replaceState(null, "", `#${s.id}`);
   view.load(s);
+  requestAnimationFrame(fitLines);
 }
 
 const restart = () => load(current);
@@ -355,7 +448,19 @@ $("result").addEventListener("click", (e) => {
 });
 
 function pick() {
-  if (settings.mode === "drill") update({ mode: "file" });
+  // in the train area the title button picks a trainer, it must not leave the area
+  if (settings.mode === "drill") {
+    openPalette([
+      ...DRILL_KINDS.map((d) => ({
+        label: t(`drill.${d}`),
+        hint: t(`drillHint.${d}`),
+        active: settings.drill === d,
+        run: () => (settings.drill === d ? restart() : update({ drill: d })),
+      })),
+      { label: `${t("cmd.area")}: ${t("area.code")}`, hint: t("area.codeHint"), run: () => update(toCode()) },
+    ]);
+    return;
+  }
   openPicker(units(), current, settings.lang, (s) => {
     if (s === "random") next();
     else {
@@ -373,6 +478,17 @@ const settingsModal = () => openSettings(() => settings, update, resetStats);
 
 $("snippet-btn").addEventListener("click", pick);
 $("btn-settings").addEventListener("click", settingsModal);
+$("btn-theme").addEventListener("click", toggleTheme);
+$("btn-kb").addEventListener("click", () => update({ keyboard: !settings.keyboard }));
+
+/** Sun / moon button: jump to the last used theme of the other kind. */
+function toggleTheme() {
+  const light = themeOf(settings.theme).light;
+  const target = light ? settings.darkTheme : settings.lightTheme;
+  // a stale name (theme renamed) falls back to the jetbrains pair
+  const ok = THEMES.some((x) => x.name === target && !!x.light === !light);
+  update({ theme: ok ? target : light ? DEFAULTS.darkTheme : DEFAULTS.lightTheme });
+}
 $("btn-stats").addEventListener("click", () => openStats(snippets));
 $("btn-palette").addEventListener("click", palette);
 $("logo").addEventListener("click", (e) => {
@@ -385,14 +501,19 @@ $("logo").addEventListener("click", (e) => {
 function commands(): Command[] {
   const onOff = (v: boolean) => t(v ? "opt.on" : "opt.off");
   const c: Command[] = [
-    { label: t("cmd.restart"), hint: "tab", run: restart },
+    { label: t("cmd.restart"), hint: "esc", run: restart },
     { label: t("cmd.next"), hint: "shift + enter", run: next },
-    { label: t("cmd.choose"), hint: "esc", run: pick },
+    { label: t("cmd.choose"), hint: "ctrl + o", run: pick },
   ];
   if (lastRun) c.push({ label: t("cmd.replay"), hint: t("cmd.replayHint"), run: replay });
+  c.push({ label: t("cmd.keyboard"), hint: onOff(settings.keyboard), run: () => update({ keyboard: !settings.keyboard }) });
   c.push({ label: t("cmd.zen"), hint: onOff(settings.zen), run: () => update({ zen: !settings.zen }) });
   for (const m of MODES)
     c.push({ label: `${t("cmd.mode")}: ${t(`mode.${m}`)}`, hint: modeHint(m), active: settings.mode === m, run: () => update({ mode: m }) });
+  c.push(
+    { label: `${t("cmd.area")}: ${t("area.code")}`, hint: t("area.codeHint"), active: settings.mode !== "drill", run: () => update(toCode()) },
+    { label: `${t("cmd.area")}: ${t("area.train")}`, hint: t("area.trainHint"), active: settings.mode === "drill", run: () => update({ mode: "drill" }) },
+  );
   for (const d of DRILL_KINDS)
     c.push({
       label: `${t("cmd.drill")}: ${t(`drill.${d}`)}`,
@@ -403,7 +524,7 @@ function commands(): Command[] {
     c.push({
       label: `${t("cmd.language")}: ${LANG_LABEL[l]}`,
       active: settings.mode !== "drill" && settings.lang === l,
-      run: () => update({ lang: l, ...(settings.mode === "drill" ? { mode: "file" as Mode } : {}) }),
+      run: () => update({ lang: l, ...toCode() }),
     });
   for (const lv of [0, 1, 2, 3] as const)
     c.push({ label: `${t("cmd.level")}: ${levelName(lv)}`, active: settings.level === lv, run: () => update({ level: lv }) });
@@ -422,6 +543,7 @@ function commands(): Command[] {
     c.push({ label: `${t("cmd.sound")}: ${t(`opt.${snd}`)}`, active: settings.sound === snd, run: () => update({ sound: snd }) });
   for (const car of ["line", "block", "underline"] as const)
     c.push({ label: `${t("cmd.caret")}: ${t(`opt.${car}`)}`, active: settings.caret === car, run: () => update({ caret: car }) });
+  c.push({ label: t("cmd.toggleTheme"), hint: themeOf(settings.theme).light ? t("opt.dark") : t("opt.light"), run: toggleTheme });
   for (const theme of THEMES)
     c.push({ label: `${t("cmd.theme")}: ${theme.name}`, active: settings.theme === theme.name, swatch: theme.accent, run: () => update({ theme: theme.name }) });
   for (const f of FONTS)
@@ -471,6 +593,12 @@ window.addEventListener("keydown", (e) => {
   }
   // checked first: classList.remove on every key would invalidate style
   if (editorEl.classList.contains("blurred")) editorEl.classList.remove("blurred");
+  pressedCode = e.code;
+  // only ISO boards have this key: switch the drawn keyboard to match
+  if (e.code === "IntlBackslash" && !isIso(settings.kbLayout)) {
+    update({ kbLayout: isMac(settings.kbLayout) ? "mac-iso" : "iso" });
+    if (settings.keyboard) toast(t("toast.iso"));
+  }
 
   if ((e.ctrlKey || e.metaKey) && (e.key === "k" || e.key === "K" || e.code === "KeyK")) {
     e.preventDefault();
@@ -487,12 +615,17 @@ window.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape") {
     e.preventDefault();
+    restart();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && (e.key === "o" || e.key === "O" || e.code === "KeyO")) {
+    e.preventDefault();
     pick();
     return;
   }
+  // Tab does nothing: when typing code the hand reaches for it by habit
   if (e.key === "Tab") {
     e.preventDefault();
-    restart();
     return;
   }
   if (e.key === "Enter" && e.shiftKey) {
@@ -604,11 +737,12 @@ window.addEventListener("resize", () => {
   cancelAnimationFrame(resizeRaf);
   resizeRaf = requestAnimationFrame(() => {
     if (narrow() !== wasNarrow) {
-      // crossed the phone breakpoint (rotation): size limits changed
+      // crossed the phone breakpoint (rotation, or devtools docked by F12):
+      // size limits changed. Only re-measure: a reload would wipe the run.
       wasNarrow = narrow();
       applyVisualSettings();
-      if (current && !showingResult) return load(current);
     }
     if (current) view.relayout();
+    fitLines();
   });
 });

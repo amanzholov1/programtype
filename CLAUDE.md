@@ -48,8 +48,16 @@ A failing check blocks the deploy. Commits use the GitHub noreply email (repo-lo
   (gaps > 1.5s ignored). Scorer: 1.0 = your average, smoothed towards the mean. Drives weak mode.
 - Modes (`settings.mode`): file / fragment / weak (top 10 weakest fragments, weighted pick;
   needs 300 recorded keystrokes first) / drill.
-- `src/drills.ts` — generated symbol / digit drills (code-like tokens), weighted towards weak
-  keys after 300 keystrokes. Drill ids are `drill/<kind>`; results carry `drill: true`.
+- Top bar has two areas: **code** (languages, levels, file / fragment / weak) and **train**
+  (`settings.mode === "drill"`, trainer in `settings.drill`). Leaving train restores
+  `settings.codeMode`.
+- `src/drills.ts` — trainers. `keys`: 2-4 symbols (`settings.keysGroup`) on big tiles
+  (`Snippet.tiles`, always strict, no wpm shown); `words`: plain English sentences (original);
+  `wrap`: simple words with symbols around them, every chosen symbol at least once;
+  `symbols` / `digits` / `mixed`: code-like tokens. Symbol choice: `settings.trainChars`
+  ("" = all 32 of `ALL_SYMBOLS`), picked in `openCharPicker`. Weighted towards weak keys after
+  300 keystrokes. Drill ids are `drill/<kind>`; results carry `drill: true`. `Snippet.plain`
+  turns off syntax colors and comment skipping.
   Templates must not produce anything the skip mask hides (e.g. `/* */`): a test checks it.
 - Input is taken literally (`e.key`): a non-latin layout is an error + toast, never remapped.
 - Engine keeps `events` (raw input log) for replays and `wasErr`/`isFixed` for corrected chars. Replays feed `events` back through the
@@ -58,22 +66,43 @@ A failing check blocks the deploy. Commits use the GitHub noreply email (repo-lo
   rewrites only keyword/type/const tokens (strings, identifiers untouched). Applied at display
   time via `codeFor()`, so ids, results and fragments are shared between both cases.
 - CSS animations restart by flipping between `-a`/`-b` classes (no forced reflow).
+- Live wpm / acc / clock: one rAF loop while running (`updateLive`): numbers ease towards the
+  target, wpm averages over ≥2s (no opening spike), the clock flips exactly on the second, and
+  the DOM is written only when a shown digit changes. On-screen keyboard skips DOM work when the
+  next key / finger hint is unchanged; keys are `contain`-ed and only `transform` transitions.
+- Smoothness: `update()` changes state synchronously, then `smoothly()` redraws inside a View
+  Transition (crossfade), except mid-run or with reduced motion. Modals animate out (`.closing`).
+  The settings modal toggles classes in place (re-renders only for a UI-language change).
 - `src/ui.ts` — result screen (SVG chart, trouble keys), picker / settings modals, modal helpers.
 - `src/statsview.ts` — stats modal: overview, progress charts, keyboard heatmap + weak lists.
 - `src/storage.ts` — localStorage: `pt:settings`, `pt:results`, plus `pt:keys` (keystats.ts).
   Runs under 10 strokes or above 300 wpm are not saved.
-- `src/themes.ts` — themes as data, applied as CSS variables (incl. "jetbrains dark").
+- `src/themes.ts` — themes as data, applied as CSS variables. `light: true` marks light themes
+  (adds `html.light`, which retunes error/correction boxes). Default: "jetbrains dark", or
+  "jetbrains light" on first visit when the OS prefers light. The sun/moon button flips between
+  the last used dark and light theme (`settings.darkTheme` / `lightTheme`).
 - `src/fonts.ts` — selectable monospace fonts (@fontsource), size / line-count option lists.
   Changing font waits for `document.fonts.load` before re-measuring the char width.
 - `src/i18n.ts` — UI strings in en / ru / kk. `t(key, vars)`; static markup uses
   `data-i18n` / `data-i18n-title`. ru and kk are typed `Record<Key, string>`, so a missing
   translation is a compile error. Code, snippet titles and key names are never translated.
 - Wide lines (big fonts) scroll horizontally with the caret (`TypingView.sx`).
+- `src/keyboard.ts` — on-screen keyboard for touch typists (`settings.keyboard`). Physical forms
+  `ansi | iso | mac-ansi | mac-iso` as key-unit geometry (15u wide, tests check rows / overlaps /
+  every ASCII char has a key); legends are always US/ABC. Highlights the next key + shift (other
+  hand) in its finger's color, flashes the pressed key (`e.code`) green/red. Driven by
+  `TypingView.onStep` / `expected` ("\b" while extras wait). Pressing IntlBackslash (ISO-only key)
+  switches an ANSI layout to ISO. `fitLines()` in main.ts caps the line count so code + keyboard
+  fit the window (never changes the saved setting).
 - Touch: `src/ime.ts` reads on-screen keyboards from a hidden textarea by diffing each `input`
   event (Android sends keydown as "Unidentified"; IME composition is respected). Keys with a
   real keydown are handled + preventDefault-ed there, so nothing is typed twice. On phones
-  (<640px) font size / lines are capped via `effective()` without touching saved settings;
-  `.touch-bar` buttons replace tab / esc / shift+enter.
+  (<640px) font size is capped at 15px and `fitLines()` fits the line count to the screen (it
+  shrinks when the phone keyboard opens); saved settings untouched. `.touch-bar` buttons
+  replace esc / shift+enter / ctrl+o. The on-screen keyboard (`.osk`, not `.kb`: that class is
+  the stats heatmap) and its button are hidden on touch screens.
+- Keys: esc restart, shift+enter next, ctrl/⌘+o snippets, ctrl/⌘+k palette. Tab is swallowed
+  (never restarts: it's pressed by habit when typing code).
 
 ## Snippet rules
 

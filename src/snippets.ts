@@ -13,6 +13,12 @@ export interface Snippet {
   part?: string;
   /** Generated symbol/digit drill, not a real program. */
   drill?: boolean;
+  /** keys trainer: big tiles instead of code lines */
+  tiles?: boolean;
+  /** always strict (wrong keys never inserted), whatever the setting */
+  strict?: boolean;
+  /** prose / symbols: no syntax colors, no comment skipping */
+  plain?: boolean;
 }
 
 export const displayTitle = (s: Snippet) => (s.part ? `${s.title} › ${s.part}` : s.title);

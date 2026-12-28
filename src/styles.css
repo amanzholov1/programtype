@@ -83,7 +83,8 @@ button {
   height: 22px;
   border-radius: 2px;
   background: var(--accent);
-  animation: blink 1.1s steps(1) infinite;
+  /* slow, soft breathing: the logo should not compete with the code */
+  animation: breathe 3.2s ease-in-out infinite;
 }
 .logo-text {
   color: var(--sub);
@@ -230,11 +231,16 @@ main {
   transition: opacity 0.25s ease, transform 0.25s var(--ease);
 }
 .live b {
+  display: inline-block;
+  min-width: 2ch;
+  text-align: right;
   color: var(--accent);
   font-weight: 600;
   font-size: 22px;
   font-variant-numeric: tabular-nums;
 }
+/* the clock grows to the right, never shifting the numbers before it */
+#live-time { text-align: left; }
 .running .live {
   opacity: 1;
   transform: none;
@@ -249,9 +255,10 @@ main {
 .viewport {
   position: relative;
   height: calc(var(--fs) * var(--lh) * var(--lines));
+  /* line count changes (keyboard on/off, window resize) glide instead of jump */
   overflow: hidden;
   contain: strict;
-  transition: filter 0.25s ease, opacity 0.25s ease;
+  transition: filter 0.25s ease, opacity 0.25s ease, height 0.25s var(--ease);
 }
 /* fades at the edges: overlays instead of mask-image, which would force
    the whole code area to re-raster on every keystroke */
@@ -386,10 +393,11 @@ main {
   will-change: transform;
 }
 .caret.smooth {
-  transition: transform 0.04s linear;
+  /* short ease-out glide: lands almost at once, but never teleports */
+  transition: transform 0.07s cubic-bezier(0.2, 0.8, 0.3, 1);
 }
 .caret.idle {
-  animation: blink 1s steps(1) infinite;
+  animation: blink-soft 1.3s ease-in-out infinite;
 }
 .caret.block {
   width: 1ch;
@@ -475,9 +483,13 @@ main {
   animation: pop 0.5s var(--ease);
 }
 
+.chart-box {
+  position: relative;
+  min-width: 0;
+  height: 200px;
+}
 .chart {
-  width: 100%;
-  height: 190px;
+  display: block;
   overflow: visible;
 }
 .chart .grid line {
@@ -485,35 +497,83 @@ main {
 }
 .chart text {
   fill: var(--sub);
-  font-size: 11px;
+  font-size: 12px;
   font-family: var(--font);
+  font-variant-numeric: tabular-nums;
 }
 .chart .wpm {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 2.5;
+  stroke-width: 3;
+  stroke-linecap: round;
   stroke-linejoin: round;
 }
 .chart .raw {
   fill: none;
   stroke: var(--sub);
   stroke-width: 1.5;
-  stroke-linejoin: round;
-  opacity: 0.7;
+  stroke-linecap: round;
+  stroke-dasharray: 4 5;
+  opacity: 0.55;
 }
-.chart .area {
-  fill: color-mix(in srgb, var(--accent) 10%, transparent);
+.chart .raw.draw {
+  /* the dash pattern is the reveal itself: just fade in */
+  stroke-dasharray: 4 5;
+  stroke-dashoffset: 0;
+  animation: fade-in 0.9s var(--ease) both;
 }
 .chart .draw {
   stroke-dasharray: var(--len);
   stroke-dashoffset: var(--len);
   animation: draw 0.9s var(--ease) forwards;
 }
-.chart .errs path {
-  stroke: var(--err);
-  stroke-width: 2;
-  stroke-linecap: round;
+.chart .area {
+  animation: fade-in 0.9s var(--ease) both;
 }
+.chart .errs rect {
+  fill: var(--err);
+  opacity: 0.75;
+}
+.chart .hover line {
+  stroke: color-mix(in srgb, var(--sub) 50%, transparent);
+  stroke-dasharray: 3 3;
+}
+.chart .hover .hw {
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 2;
+}
+.chart .hover .hr {
+  fill: var(--sub);
+}
+.chart-tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+}
+.chart-tip b { color: var(--sub); font-weight: 400; }
+.chart-tip i {
+  display: inline-block;
+  width: 10px;
+  height: 3px;
+  margin-right: 6px;
+  vertical-align: middle;
+  border-radius: 2px;
+}
+.chart-tip .k-wpm { background: var(--accent); }
+.chart-tip .k-raw { background: var(--sub); }
+.chart-tip .e { color: var(--err); }
 
 .stats-row {
   grid-column: 1 / -1;
@@ -565,13 +625,13 @@ main {
   display: flex;
   justify-content: center;
   color: var(--sub);
-  font-size: 12px;
+  font-size: 14px;
   transition: opacity 0.3s ease;
 }
 .keys {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 26px;
+  gap: 10px 30px;
   justify-content: center;
 }
 kbd {
@@ -582,13 +642,20 @@ kbd {
   color: var(--text);
   font-size: 11px;
 }
+.foot kbd {
+  font-size: 13px;
+  padding: 3px 8px;
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--sub) 35%, transparent);
+}
 
-/* focus mode: hide chrome while typing */
+/* focus mode: hide chrome while typing; key hints stay (dimmed) */
 body.focus .top,
-body.focus .foot,
 body.focus .snippet-btn {
   opacity: 0;
   pointer-events: none;
+}
+body.focus .foot {
+  opacity: 0.55;
 }
 .snippet-btn {
   transition: opacity 0.3s ease, color 0.15s ease;
@@ -1115,7 +1182,7 @@ body.focus .targets {
 /* idle blink must not be overridden by the error pulse classes */
 .caret.idle.bad-a,
 .caret.idle.bad-b {
-  animation: blink 1s steps(1) infinite;
+  animation: blink-soft 1.3s ease-in-out infinite;
 }
 
 /* ---------- restart / new snippet animation ---------- */
@@ -1241,16 +1308,28 @@ body.focus .replaying .snippet-btn {
 
 .touch-bar {
   display: none;
-  justify-content: center;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
   margin-top: 16px;
 }
 .touch-bar button {
-  padding: 10px 16px;
-  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 10px;
+  border-radius: 12px;
   background: var(--panel);
   color: var(--sub);
   font-size: 14px;
+  white-space: nowrap;
+  transition: transform 0.12s ease, color 0.12s ease;
+}
+.touch-bar button i {
+  font-style: normal;
+  color: var(--accent);
+  font-size: 16px;
 }
 .touch-bar button:active {
   color: var(--text);
@@ -1260,8 +1339,14 @@ body.focus .replaying .snippet-btn {
 /* phones and tablets: no keyboard shortcuts to show, buttons instead */
 @media (pointer: coarse) {
   .foot { display: none; }
-  .touch-bar { display: flex; }
+  .touch-bar { display: grid; }
   .key:hover { transform: none; }
+  /* the on-screen keyboard is desktop-only: no button for it either */
+  #btn-kb { display: none; }
+}
+/* a tap leaves :hover stuck on touch screens: hover looks only for a real mouse */
+@media (hover: none) {
+  .icon:hover { color: var(--sub); background: transparent; }
 }
 
 /* ---------- narrow screens ---------- */
@@ -1273,9 +1358,10 @@ body.focus .replaying .snippet-btn {
   .keys { gap: 6px 18px; }
   .top {
     flex-wrap: wrap;
-    gap: 10px 12px;
+    gap: 12px 8px;
   }
   .logo { font-size: 19px; }
+  .icons { gap: 0; margin-right: -6px; }
   /* the bar stays usable: it scrolls sideways instead of disappearing */
   .bar {
     order: 3;
@@ -1286,7 +1372,13 @@ body.focus .replaying .snippet-btn {
   }
   .bar::-webkit-scrollbar { display: none; }
   .bar .group { flex: none; }
-  .icon { width: 40px; height: 40px; }
+  /* hint that the bar scrolls: the last items fade out (static element, cheap) */
+  .bar {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+    padding-right: 28px;
+  }
+  .icon { width: 38px; height: 38px; }
   main {
     align-content: start;
     padding: 14px 0;
@@ -1319,4 +1411,320 @@ body.focus .replaying .snippet-btn {
   .key .sh, .key .kv { display: none; }
   .klists { grid-template-columns: repeat(2, 1fr); }
   .pchart { width: calc(100% - 12px); margin: 0 6px; }
+}
+
+/* ---------- light themes ---------- */
+
+/* sun shows on dark themes (click → light), moon on light ones */
+#btn-theme .moon,
+html.light #btn-theme .sun { display: none; }
+html.light #btn-theme .moon { display: block; }
+
+/* on a light page: dark red letters, pale boxes, readable text on yellow */
+html.light .extra {
+  color: color-mix(in srgb, var(--err) 80%, #000);
+  background: color-mix(in srgb, var(--err) 16%, transparent);
+  text-shadow: none;
+}
+html.light .c.fix,
+html.light .mono .c.fix {
+  color: var(--text);
+  background: color-mix(in srgb, var(--fix) 45%, var(--bg));
+}
+html.light .modal,
+html.light .palette { box-shadow: 0 20px 60px rgba(0, 0, 0, 0.12); }
+
+/* ---------- on-screen keyboard ---------- */
+
+.osk {
+  display: none;
+  /* one key unit: a letter key incl. its gap */
+  --u: clamp(24px, calc((100vw - 120px) / 15), 46px);
+  --gap: max(3px, calc(var(--u) * 0.09));
+  /* finger colors: same finger, same color on both hands */
+  --f0: #c58af9;
+  --f1: #6fb3f2;
+  --f2: #5fcfa6;
+  --f3: #e8c15a;
+  --f4: #9aa3b2;
+  --f5: #e8c15a;
+  --f6: #5fcfa6;
+  --f7: #6fb3f2;
+  --f8: #c58af9;
+  margin: 22px auto 0;
+  width: calc(var(--u) * 15);
+  /* keystroke updates stay inside the keyboard: no relayout of the page */
+  contain: layout paint style;
+}
+body.with-kb .osk { display: block; }
+body.zen .osk { display: none; }
+@media (pointer: coarse) {
+  body.with-kb .osk { display: none; }
+}
+.kb-board {
+  position: relative;
+  height: calc(var(--u) * 5);
+}
+.kb-key {
+  --fc: var(--f0);
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  width: calc(var(--w) * var(--u) - var(--gap));
+  height: calc(var(--h) * var(--u) - var(--gap));
+  display: grid;
+  place-items: center;
+  border-radius: calc(var(--u) * 0.14);
+  /* the finger zone, faintly */
+  background: color-mix(in srgb, var(--fc) 9%, var(--panel));
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--fc) 28%, transparent);
+  color: var(--sub);
+  font-size: calc(var(--u) * 0.34);
+  line-height: 1;
+  user-select: none;
+  contain: layout paint style;
+  /* only transform glides: color changes repaint once, not for 120ms */
+  transition: transform 0.12s ease;
+}
+.kb-key.f1 { --fc: var(--f1); }
+.kb-key.f2 { --fc: var(--f2); }
+.kb-key.f3 { --fc: var(--f3); }
+.kb-key.f4 { --fc: var(--f4); }
+.kb-key.f5 { --fc: var(--f5); }
+.kb-key.f6 { --fc: var(--f6); }
+.kb-key.f7 { --fc: var(--f7); }
+.kb-key.f8 { --fc: var(--f8); }
+.kb-key.fnk {
+  place-items: end start;
+  padding: 0 0 calc(var(--u) * 0.12) calc(var(--u) * 0.14);
+  font-size: calc(var(--u) * 0.22);
+  background: color-mix(in srgb, var(--fc) 5%, var(--panel));
+}
+.kb-key .kb-shift {
+  position: absolute;
+  top: calc(var(--u) * 0.1);
+  left: calc(var(--u) * 0.14);
+  font-size: calc(var(--u) * 0.22);
+  opacity: 0.7;
+}
+.kb-key .kb-main { color: var(--text); opacity: 0.75; }
+/* F and J bumps */
+.kb-key.home::after {
+  content: "";
+  position: absolute;
+  bottom: calc(var(--u) * 0.14);
+  width: 28%;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--sub);
+}
+/* L-shaped ISO enter: wide top row, narrower lower part */
+.kb-key.iso-enter {
+  place-items: start end;
+  padding: calc(var(--u) * 0.14) calc(var(--u) * 0.14) 0 0;
+  clip-path: polygon(
+    0 0, 100% 0, 100% 100%,
+    calc(var(--u) * 0.25) 100%,
+    calc(var(--u) * 0.25) calc(var(--u) - var(--gap)),
+    0 calc(var(--u) - var(--gap))
+  );
+}
+
+/* the key to press next (and its shift) */
+.kb-key.next {
+  background: var(--fc);
+  /* a crisp ring, no blurred glow: blur repaints a big area every keystroke */
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--fc) 40%, transparent);
+  color: var(--bg);
+  transform: translateY(-1px);
+}
+.kb-key.next .kb-main,
+.kb-key.next .kb-shift { color: var(--bg); opacity: 1; }
+.kb-key.next.home::after { background: var(--bg); }
+
+/* flash of the key actually pressed */
+.kb-key.hit-a { animation: kb-hit-a 0.28s ease-out; }
+.kb-key.hit-b { animation: kb-hit-b 0.28s ease-out; }
+.kb-key.miss-a { animation: kb-miss-a 0.45s ease-out; }
+.kb-key.miss-b { animation: kb-miss-b 0.45s ease-out; }
+@keyframes kb-hit-a { from { background: color-mix(in srgb, var(--accent) 55%, var(--panel)); } }
+@keyframes kb-hit-b { from { background: color-mix(in srgb, var(--accent) 55%, var(--panel)); } }
+@keyframes kb-miss-a { from { background: var(--err); color: var(--bg); transform: translateY(1px); } }
+@keyframes kb-miss-b { from { background: var(--err); color: var(--bg); transform: translateY(1px); } }
+
+.kb-hint {
+  contain: layout paint style;
+  min-height: 1.4em;
+  margin-top: 10px;
+  text-align: center;
+  color: var(--sub);
+  font-size: 13px;
+}
+.kb-hint .dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin: 0 6px 0 2px;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+.kb-hint .plus { opacity: 0.6; margin: 0 4px; }
+.osk .dot.f0, .osk .dot.f8 { background: var(--f0); }
+.osk .dot.f1, .osk .dot.f7 { background: var(--f1); }
+.osk .dot.f2, .osk .dot.f6 { background: var(--f2); }
+.osk .dot.f3, .osk .dot.f5 { background: var(--f3); }
+.osk .dot.f4 { background: var(--f4); }
+
+/* light themes: deeper finger colors so they read on white */
+html.light .osk {
+  --f0: #9b59d0;
+  --f1: #2f80d0;
+  --f2: #1f9c74;
+  --f3: #c49512;
+  --f4: #7a8494;
+  --f5: #c49512;
+  --f6: #1f9c74;
+  --f7: #2f80d0;
+  --f8: #9b59d0;
+}
+
+/* ---------- code / train switch ---------- */
+
+.bar .area button.on {
+  color: var(--bg);
+  background: var(--accent);
+  border-radius: 6px;
+}
+#code-togs { display: contents; }
+
+/* ---------- keys trainer: big tiles ---------- */
+
+.test.slow .viewport {
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  contain: none;
+  padding: 12px 0 4px;
+}
+.test.slow .viewport::before,
+.test.slow .viewport::after,
+.test.slow .caret,
+.test.slow .live span:first-child { display: none; }
+.code.tiles .ln { display: none; }
+.code.tiles .row {
+  justify-content: center;
+  height: auto;
+  padding: 6px 0 22px;
+  contain: none;
+}
+.code.tiles .c {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 2.3em;
+  height: 2.3em;
+  margin: 0 0.32em;
+  border-radius: 0.28em;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sub) 22%, transparent);
+  color: var(--text);
+  opacity: 0.55;
+  font-size: max(1.4em, 30px);
+  line-height: 1;
+  vertical-align: top;
+  transition: opacity 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+.code.tiles .c.cur {
+  opacity: 1;
+  transform: translateY(-3px);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+/* underline under the tile to press, as on paper drills */
+.code.tiles .c.cur::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -0.38em;
+  height: 0.12em;
+  border-radius: 0.06em;
+  background: var(--accent);
+}
+.code.tiles .c.ok {
+  opacity: 1;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+.code.tiles .c.ok.fix {
+  color: var(--text);
+  background: color-mix(in srgb, var(--fix) 40%, var(--panel));
+}
+
+/* ---------- trainer symbols picker ---------- */
+
+.char-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.char-grid .char {
+  height: 44px;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--sub);
+  font-family: var(--font);
+  font-size: 20px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sub) 20%, transparent);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.char-grid .char.on {
+  color: var(--bg);
+  background: var(--accent);
+  box-shadow: none;
+}
+.char-groups { flex-wrap: wrap; gap: 6px; }
+.char-groups small { opacity: 0.6; margin-left: 4px; }
+.chars-hint { display: block; margin-top: 14px; color: var(--sub); }
+
+/* ---------- smoothness ---------- */
+
+/* modals leave the way they came */
+.overlay.closing {
+  animation: fade-out 0.16s ease forwards;
+  pointer-events: none;
+}
+.overlay.closing .modal { animation: sink 0.16s ease forwards; }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes sink { to { opacity: 0; transform: translateY(6px) scale(0.985); } }
+
+/* page changes (theme, code/train, keyboard, zen) crossfade via View Transitions */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.24s;
+  animation-timing-function: var(--ease);
+}
+
+/* stats tabs */
+.tab-in { animation: fade-in 0.2s ease; }
+
+/* keys trainer: the underline grows in under the next tile */
+.code.tiles .c.cur::after { animation: underline-in 0.18s var(--ease); }
+@keyframes underline-in { from { transform: scaleX(0.2); opacity: 0; } }
+
+/* on-screen keyboard and train options fade in when they appear */
+body.with-kb .osk { animation: fade-in 0.25s ease; }
+#train-opts:not([hidden]),
+#drills:not([hidden]) { animation: fade-in 0.2s ease; }
+
+@keyframes breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+/* idle caret: mostly visible, short soft fades instead of on/off */
+@keyframes blink-soft {
+  0%, 40% { opacity: 1; }
+  55%, 85% { opacity: 0.15; }
+  100% { opacity: 1; }
 }

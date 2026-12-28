@@ -1,5 +1,6 @@
 export interface Theme {
   name: string;
+  light?: boolean;
   bg: string;
   panel: string;
   text: string;
@@ -150,7 +151,50 @@ export const THEMES: Theme[] = [
     },
   },
   {
+    name: "midnight",
+    bg: "#0f1420",
+    panel: "#171e2e",
+    text: "#d6deeb",
+    dim: "#3d4760",
+    sub: "#6c7a96",
+    accent: "#7aa2f7",
+    err: "#f7768e",
+    fix: "#e0c36a",
+    syntax: {
+      kw: "#bb9af7",
+      type: "#7dcfff",
+      fn: "#7aa2f7",
+      str: "#9ece6a",
+      num: "#ff9e64",
+      com: "#4d5875",
+      op: "#89ddff",
+      cst: "#f7a8c4",
+    },
+  },
+  {
+    name: "cocoa",
+    bg: "#1d1918",
+    panel: "#27211f",
+    text: "#e8dcd3",
+    dim: "#574b46",
+    sub: "#8a7c74",
+    accent: "#e8b07a",
+    err: "#f2707a",
+    fix: "#f0c96a",
+    syntax: {
+      kw: "#e59a8c",
+      type: "#c9b27c",
+      fn: "#9cc4b2",
+      str: "#b8c98a",
+      num: "#e8b07a",
+      com: "#6b5d56",
+      op: "#d3a6c5",
+      cst: "#d3a6c5",
+    },
+  },
+  {
     name: "paper",
+    light: true,
     bg: "#f3efe7",
     panel: "#e9e3d8",
     text: "#2a2724",
@@ -170,10 +214,84 @@ export const THEMES: Theme[] = [
       cst: "#a8326e",
     },
   },
+  {
+    // JetBrains IDEs, "Light" theme with its default code highlighting
+    name: "jetbrains light",
+    light: true,
+    bg: "#ffffff",
+    panel: "#f2f3f5",
+    text: "#080808",
+    dim: "#b4b8bf",
+    sub: "#818594",
+    accent: "#e66a17",
+    err: "#e5383b",
+    fix: "#f2c55c",
+    syntax: {
+      kw: "#0033b3",
+      type: "#080808",
+      fn: "#00627a",
+      str: "#067d17",
+      num: "#1750eb",
+      com: "#8c8c8c",
+      op: "#080808",
+      cst: "#871094",
+    },
+  },
+  {
+    name: "snow",
+    light: true,
+    bg: "#f4f6f9",
+    panel: "#e7ebf1",
+    text: "#1f2733",
+    dim: "#b2bac7",
+    sub: "#7a8496",
+    accent: "#2f6fde",
+    err: "#d92d4a",
+    fix: "#f0c040",
+    syntax: {
+      kw: "#8a3fd1",
+      type: "#0f7b8a",
+      fn: "#2f6fde",
+      str: "#3d8a2e",
+      num: "#c25e00",
+      com: "#9aa3b2",
+      op: "#5b6578",
+      cst: "#c2347a",
+    },
+  },
+  {
+    name: "mint",
+    light: true,
+    bg: "#f1f6f2",
+    panel: "#e2ebe4",
+    text: "#1e2a23",
+    dim: "#aebdb2",
+    sub: "#73857a",
+    accent: "#10956a",
+    err: "#d6404e",
+    fix: "#e8b923",
+    syntax: {
+      kw: "#b5472b",
+      type: "#0d7d6c",
+      fn: "#2b62a8",
+      str: "#4b8a1f",
+      num: "#b06a00",
+      com: "#9aac9f",
+      op: "#6a5aa8",
+      cst: "#a83a78",
+    },
+  },
 ];
 
+export const DARK_DEFAULT = "jetbrains dark";
+export const LIGHT_DEFAULT = "jetbrains light";
+
+export const themeOf = (name: string) => THEMES.find((x) => x.name === name) ?? THEMES[0];
+
 export function applyTheme(name: string) {
-  const t = THEMES.find((x) => x.name === name) ?? THEMES[0];
+  const t = themeOf(name);
+  document.documentElement.classList.toggle("light", !!t.light);
+  document.documentElement.style.colorScheme = t.light ? "light" : "dark";
   const r = document.documentElement.style;
   r.setProperty("--bg", t.bg);
   r.setProperty("--panel", t.panel);

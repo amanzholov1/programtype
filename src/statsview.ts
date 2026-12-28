@@ -269,6 +269,9 @@ export function openStats(snippets: Snippet[]) {
     lastTab = t;
     modal.querySelectorAll<HTMLElement>("[data-tab]").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
     body.innerHTML = t === "overview" ? overview(all, title) : t === "progress" ? progress(all) : keys(ks);
+    body.classList.remove("tab-in");
+    void body.offsetWidth; // restart the fade (only on tab clicks, never while typing)
+    body.classList.add("tab-in");
   };
 
   modal.addEventListener("click", (e) => {

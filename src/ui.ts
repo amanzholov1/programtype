@@ -4,6 +4,8 @@ import type { Result } from "./stats";
 import { FONT_SIZES, FONTS, LINE_COUNTS, loadAllFontCss } from "./fonts";
 import { t, UI_LANG_LABEL, UI_LANGS } from "./i18n";
 import { THEMES } from "./themes";
+import { KB_LAYOUT_LABEL, KB_LAYOUTS } from "./keyboard";
+import { ALL_SYMBOLS } from "./drills";
 import { bestMap, type Settings } from "./storage";
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -18,52 +20,159 @@ export const fmtTime = (ms: number) => {
 
 /* ---------------- result ---------------- */
 
-function chart(r: Result): string {
-  const W = 640;
-  const H = 190;
-  const L = 34;
-  const B = 22;
-  const T = 8;
-  const pts = r.series;
-  const maxY = Math.max(10, Math.ceil((Math.max(...pts.map((p) => Math.max(p.wpm, p.raw))) * 1.1) / 10) * 10);
-  const n = Math.max(2, pts.length);
-  const x = (s: number) => L + ((s - 1) / (n - 1)) * (W - L - 4);
-  const y = (v: number) => T + (1 - v / maxY) * (H - T - B);
+// ---- result chart ----
+// Drawn in real pixels (re-drawn on resize) so text never stretches.
 
-  const line = (key: "wpm" | "raw") =>
-    pts.map((p, i) => `${i ? "L" : "M"}${x(p.s).toFixed(1)},${y(p[key]).toFixed(1)}`).join("");
-  const wpmPath = pts.length > 1 ? line("wpm") : `M${L},${y(r.wpm)}L${W - 4},${y(r.wpm)}`;
-  const rawPath = pts.length > 1 ? line("raw") : "";
-  const area = pts.length > 1 ? `${wpmPath}L${x(pts[pts.length - 1].s)},${H - B}L${L},${H - B}Z` : "";
+const CHART_H = 200;
 
-  let grid = "";
-  for (let i = 0; i <= 4; i++) {
-    const v = (maxY / 4) * i;
-    grid += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${Math.round(v)}</text>`;
-  }
-  const step = Math.max(1, Math.ceil(pts.length / 8));
-  for (const p of pts) {
-    if ((p.s - 1) % step === 0 || p.s === pts.length) {
-      grid += `<text x="${x(p.s)}" y="${H - 4}" text-anchor="middle">${p.s}</text>`;
+/** Round axis step so ticks read 0 / 20 / 40, never 0 / 18 / 35. */
+function niceMax(v: number): { max: number; step: number } {
+  const raw = Math.max(v, 10) / 4;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((x) => x >= raw)!;
+  return { max: Math.ceil(v / step) * step || step * 4, step };
+}
+
+/** Monotone cubic through the points: smooth, never overshoots below 0. */
+function smooth(xs: number[], ys: number[]): string {
+  const n = xs.length;
+  if (n < 3) return xs.map((x, i) => `${i ? "L" : "M"}${x.toFixed(1)},${ys[i].toFixed(1)}`).join("");
+  const d: number[] = [];
+  for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]));
+  const m = [d[0], ...d.slice(1).map((v, i) => (v * d[i] <= 0 ? 0 : (v + d[i]) / 2)), d[n - 2]];
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) m[i] = m[i + 1] = 0;
+    else {
+      const a = m[i] / d[i];
+      const b = m[i + 1] / d[i];
+      const h = a * a + b * b;
+      if (h > 9) {
+        const k = 3 / Math.sqrt(h);
+        m[i] = k * a * d[i];
+        m[i + 1] = k * b * d[i];
+      }
     }
   }
+  let path = `M${xs[0].toFixed(1)},${ys[0].toFixed(1)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const h = (xs[i + 1] - xs[i]) / 3;
+    path += `C${(xs[i] + h).toFixed(1)},${(ys[i] + m[i] * h).toFixed(1)} ${(xs[i + 1] - h).toFixed(1)},${(ys[i + 1] - m[i + 1] * h).toFixed(1)} ${xs[i + 1].toFixed(1)},${ys[i + 1].toFixed(1)}`;
+  }
+  return path;
+}
+
+function chartSvg(r: Result, W: number): string {
+  const H = CHART_H;
+  const L = 36;
+  const R = 8;
+  const T = 10;
+  const B = 24;
+  const pts = r.series.length ? r.series : [{ s: 1, wpm: r.wpm, raw: r.raw, err: 0 }];
+  const { max, step } = niceMax(Math.max(...pts.map((p) => Math.max(p.wpm, p.raw))) * 1.05);
+  const n = pts.length;
+  const x = (i: number) => (n === 1 ? L + (W - L - R) / 2 : L + (i / (n - 1)) * (W - L - R));
+  const y = (v: number) => T + (1 - v / max) * (H - T - B);
+  const base = H - B;
+
+  let grid = "";
+  for (let v = 0; v <= max + 1e-9; v += step) {
+    grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 10}" y="${y(v) + 4}" text-anchor="end">${Math.round(v)}</text>`;
+  }
+  // x labels: about one every 70px, always the last one, in seconds
+  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((W - L) / 70))));
+  pts.forEach((p, i) => {
+    const last = i === n - 1;
+    if (last || (i % every === 0 && n - 1 - i >= every / 2))
+      grid += `<text x="${x(i)}" y="${H - 4}" text-anchor="${last && n > 1 ? "end" : i === 0 && n > 1 ? "start" : "middle"}">${p.s}${last ? "s" : ""}</text>`;
+  });
+
+  const xs = pts.map((_, i) => x(i));
+  const wpmD = n > 1 ? smooth(xs, pts.map((p) => y(p.wpm))) : `M${L},${y(r.wpm)}L${W - R},${y(r.wpm)}`;
+  const rawD = n > 1 ? smooth(xs, pts.map((p) => y(p.raw))) : "";
+  const area = n > 1 ? `${wpmD}L${xs[n - 1]},${base}L${xs[0]},${base}Z` : "";
+
+  // errors: small red bars standing on the baseline, height by count
+  const maxErr = Math.max(1, ...pts.map((p) => p.err));
+  const bw = Math.max(3, Math.min(10, ((W - L - R) / Math.max(n, 2)) * 0.35));
   const errs = pts
-    .filter((p) => p.err > 0)
-    .map((p) => {
-      const cx = x(p.s);
-      const cy = y(p.raw);
-      const d = 3.5;
-      return `<path d="M${cx - d},${cy - d}L${cx + d},${cy + d}M${cx + d},${cy - d}L${cx - d},${cy + d}"/>`;
-    })
+    .map((p, i) => (p.err > 0 ? `<rect x="${(x(i) - bw / 2).toFixed(1)}" y="${(base - 6 - (p.err / maxErr) * 22).toFixed(1)}" width="${bw.toFixed(1)}" height="${(6 + (p.err / maxErr) * 22).toFixed(1)}" rx="1.5"/>` : ""))
     .join("");
 
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+    <defs><linearGradient id="chart-fade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="var(--accent)" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="var(--accent)" stop-opacity="0"/>
+    </linearGradient></defs>
     <g class="grid">${grid}</g>
-    <path class="area" d="${area}"/>
-    <path class="raw draw" d="${rawPath}"/>
-    <path class="wpm draw" d="${wpmPath}"/>
     <g class="errs">${errs}</g>
+    <path class="area" d="${area}" fill="url(#chart-fade)"/>
+    <path class="raw draw" d="${rawD}"/>
+    <path class="wpm draw" d="${wpmD}"/>
+    <g class="hover" hidden><line y1="${T}" y2="${base}"/><circle class="hw" r="4.5"/><circle class="hr" r="3"/></g>
   </svg>`;
+}
+
+/** Mounts the chart into `box`, redraws on resize, shows a tooltip on hover. */
+function mountChart(box: HTMLElement, r: Result) {
+  const pts = r.series;
+  let W = 0;
+  const draw = () => {
+    const w = Math.round(box.clientWidth);
+    if (!w || w === W) return;
+    const first = W === 0;
+    W = w;
+    box.querySelector("svg")?.remove();
+    box.insertAdjacentHTML("afterbegin", chartSvg(r, W));
+    box.querySelectorAll<SVGPathElement>(".draw").forEach((p) => {
+      p.style.setProperty("--len", String(Math.ceil(p.getTotalLength()) + 1));
+      if (!first) p.classList.remove("draw"); // animate only once
+    });
+  };
+  draw();
+  const ro = new ResizeObserver(draw);
+  ro.observe(box);
+  // stop observing once the result is replaced
+  const mo = new MutationObserver(() => {
+    if (!box.isConnected) {
+      ro.disconnect();
+      mo.disconnect();
+    }
+  });
+  mo.observe(document.body, { childList: true, subtree: true });
+
+  if (pts.length < 2) return;
+  const tip = box.querySelector(".chart-tip") as HTMLElement;
+  box.addEventListener("pointermove", (e) => {
+    const svg = box.querySelector("svg")!;
+    const rect = svg.getBoundingClientRect();
+    const L = 36;
+    const R = 8;
+    const i = Math.round(((e.clientX - rect.left - L) / (W - L - R)) * (pts.length - 1));
+    if (i < 0 || i >= pts.length) return hide();
+    const p = pts[i];
+    const { max } = niceMax(Math.max(...pts.map((q) => Math.max(q.wpm, q.raw))) * 1.05);
+    const px = L + (i / (pts.length - 1)) * (W - L - R);
+    const py = (v: number) => 10 + (1 - v / max) * (CHART_H - 10 - 24);
+    const g = svg.querySelector(".hover") as SVGGElement;
+    g.removeAttribute("hidden");
+    g.querySelector("line")!.setAttribute("x1", String(px));
+    g.querySelector("line")!.setAttribute("x2", String(px));
+    const hw = g.querySelector(".hw")!;
+    hw.setAttribute("cx", String(px));
+    hw.setAttribute("cy", String(py(p.wpm)));
+    const hr = g.querySelector(".hr")!;
+    hr.setAttribute("cx", String(px));
+    hr.setAttribute("cy", String(py(p.raw)));
+    tip.innerHTML = `<b>${p.s}s</b><span><i class="k-wpm"></i>wpm ${Math.round(p.wpm)}</span><span><i class="k-raw"></i>raw ${Math.round(p.raw)}</span>${p.err ? `<span class="e">${t("res.errors", { n: p.err })}</span>` : ""}`;
+    tip.hidden = false;
+    const left = Math.min(Math.max(px + 12, 0), W - tip.offsetWidth);
+    tip.style.transform = `translate(${px + 12 + tip.offsetWidth > W ? px - 12 - tip.offsetWidth : left}px, 0)`;
+  });
+  const hide = () => {
+    tip.hidden = true;
+    box.querySelector(".hover")?.setAttribute("hidden", "");
+  };
+  box.addEventListener("pointerleave", hide);
 }
 
 /** Keys and pairs that cost the most in this run. */
@@ -91,7 +200,7 @@ export function renderResult(el: HTMLElement, r: Result, sn: Snippet, prevBest: 
       <div><div class="label">${t("res.wpm")}${pb ? `<span class="pb">${t("res.newBest")}</span>` : ""}</div><div class="value">${r.wpm}</div></div>
       <div><div class="label">${t("res.acc")}</div><div class="value">${Math.round(r.acc)}%</div></div>
     </div>
-    ${chart(r)}
+    <div class="chart-box"><div class="chart-tip" hidden></div></div>
     <div class="stats-row">
       <div class="stat"><div class="label">${t("res.snippet")}</div><div class="value"><small>${sn.drill ? t("drill.lang") : LANG_LABEL[sn.lang]} ·</small> ${esc(sn.drill ? t("drill.title", { kind: t(`drill.${sn.id.slice(6)}` as "drill.symbols") }) : sn.title)}${sn.part ? ` <small>› ${esc(sn.part)}</small>` : ""}</div></div>
       <div class="stat"><div class="label">${t("res.raw")}</div><div class="value">${r.raw}</div></div>
@@ -103,14 +212,11 @@ export function renderResult(el: HTMLElement, r: Result, sn: Snippet, prevBest: 
     ${troubleKeys(keys)}
     <div class="actions">
       <button class="btn" data-act="replay"><kbd>r</kbd> ${t("act.replay")}</button>
-      <button class="btn" data-act="repeat"><kbd>tab</kbd> ${t("act.repeat")}</button>
+      <button class="btn" data-act="repeat"><kbd>esc</kbd> ${t("act.repeat")}</button>
       <button class="btn" data-act="next"><kbd>enter</kbd> ${t("act.next")}</button>
-      <button class="btn" data-act="pick"><kbd>esc</kbd> ${t("act.choose")}</button>
+      <button class="btn" data-act="pick"><kbd>ctrl</kbd>+<kbd>o</kbd> ${t("act.choose")}</button>
     </div>`;
-  el.querySelectorAll<SVGPathElement>(".chart .draw").forEach((p) => {
-    const len = p.getTotalLength();
-    p.style.setProperty("--len", String(Math.ceil(len) + 1));
-  });
+  mountChart(el.querySelector(".chart-box") as HTMLElement, r);
 }
 
 /* ---------------- modal infrastructure ---------------- */
@@ -130,10 +236,17 @@ export function mount(html: string, onClose?: () => void, wide = false): { root:
   overlay.className = "overlay";
   overlay.innerHTML = `<div class="modal${wide ? " wide" : ""}">${html}</div>`;
   root.appendChild(overlay);
+  let closed = false;
   const close = () => {
-    overlay.remove();
+    if (closed) return;
+    closed = true;
     open = null;
     onClose?.();
+    // fade out, then drop it; the overlay no longer takes clicks meanwhile
+    overlay.classList.add("closing");
+    const done = () => overlay.remove();
+    overlay.addEventListener("animationend", done, { once: true });
+    setTimeout(done, 250); // reduced motion / no animation fallback
   };
   overlay.addEventListener("mousedown", (e) => {
     if (e.target === overlay) close();
@@ -260,7 +373,8 @@ export function openSettings(get: () => Settings, onChange: (patch: Partial<Sett
     const onOff: Opt<boolean>[] = [[t("opt.off"), false], [t("opt.on"), true]];
     return [
       { key: "uiLang", label: t("set.uiLang"), opts: UI_LANGS.map((l) => [UI_LANG_LABEL[l], l]) },
-      { key: "theme", label: t("set.theme"), opts: THEMES.map((th) => [th.name, th.name]) },
+      { key: "theme", label: t("set.themeDark"), opts: THEMES.filter((th) => !th.light).map((th) => [th.name, th.name]) },
+      { key: "theme", label: t("set.themeLight"), opts: THEMES.filter((th) => th.light).map((th) => [th.name, th.name]) },
       { key: "font", label: t("set.font"), opts: FONTS.map((f) => [f.name, f.id]) },
       { key: "fontSize", label: t("set.fontSize"), opts: FONT_SIZES.map((v) => [String(v), v]) },
       { key: "lines", label: t("set.lines"), opts: LINE_COUNTS.map((v) => [String(v), v]) },
@@ -272,6 +386,8 @@ export function openSettings(get: () => Settings, onChange: (patch: Partial<Sett
       { key: "smoothCaret", label: t("set.smoothCaret"), opts: onOff },
       { key: "sound", label: t("set.sound"), opts: (["off", "click", "thock"] as const).map((c) => [t(`opt.${c}`), c]) },
       { key: "lineNumbers", label: t("set.lineNumbers"), opts: onOff },
+      { key: "keyboard", label: t("set.keyboard"), hint: t("set.keyboardHint"), opts: onOff },
+      { key: "kbLayout", label: t("set.kbLayout"), hint: t("set.kbLayoutHint"), opts: KB_LAYOUTS.map((l) => [KB_LAYOUT_LABEL[l], l]) },
       { key: "zen", label: t("set.zen"), hint: t("set.zenHint"), opts: onOff },
     ];
   };
@@ -326,7 +442,12 @@ export function openSettings(get: () => Settings, onChange: (patch: Partial<Sett
     const r = current[Number(b.dataset.r)];
     const v = r.opts[Number(b.dataset.o)][1];
     onChange({ [r.key]: v } as Partial<Settings>);
-    render();
+    if (r.key === "uiLang") return render(); // every label changes
+    // same key can span rows (dark / light themes): refresh all of them
+    body.querySelectorAll<HTMLButtonElement>("button[data-r]").forEach((x) => {
+      const row = current[Number(x.dataset.r)];
+      x.classList.toggle("on", get()[row.key] === row.opts[Number(x.dataset.o)][1]);
+    });
   });
 
   render();
@@ -336,6 +457,72 @@ export function openSettings(get: () => Settings, onChange: (patch: Partial<Sett
       if (e.key === "Escape") {
         e.preventDefault();
         close();
+      }
+    },
+  };
+}
+
+/* ---------------- trainer symbols ---------------- */
+
+const CHAR_GROUPS: [key: string, chars: string][] = [
+  ["train.brackets", "()[]{}<>"],
+  ["train.quotes", "'\"`"],
+  ["train.math", "+-*/=%^"],
+  ["train.punct", ",.;:!?"],
+  ["train.special", "~@#$&_|\\"],
+];
+
+/** Toggle which symbols the trainers use. Typing a symbol toggles it too. */
+export function openCharPicker(get: () => string, onChange: (chars: string) => void) {
+  const { modal, close } = mount(`<div class="modal-head"></div><div class="modal-body chars-body"></div>`);
+  const head = modal.querySelector(".modal-head") as HTMLElement;
+  const body = modal.querySelector(".modal-body") as HTMLElement;
+  // "" means all: show every symbol as on
+  const chosen = () => new Set(get() || ALL_SYMBOLS);
+  const set = (next: Set<string>) => {
+    const s = [...ALL_SYMBOLS].filter((c) => next.has(c)).join("");
+    // all or nothing selected = all (a trainer needs something to train)
+    onChange(s.length === ALL_SYMBOLS.length || !s.length ? "" : s);
+    render();
+  };
+  const render = () => {
+    const on = chosen();
+    head.textContent = t("train.charsTitle");
+    body.innerHTML = `
+      <div class="char-grid">${[...ALL_SYMBOLS]
+        .map((c) => `<button class="char${on.has(c) ? " on" : ""}" data-c="${esc(c)}">${esc(c)}</button>`)
+        .join("")}</div>
+      <div class="seg char-groups">
+        <button data-all>${t("train.all")}</button>
+        ${CHAR_GROUPS.map(([k, cs]) => `<button data-only="${esc(cs)}">${t(k as "train.all")} <small>${esc(cs)}</small></button>`).join("")}
+      </div>
+      <small class="chars-hint">${t("train.charsHint")}</small>`;
+  };
+  body.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
+    if (!b) return;
+    if (b.dataset.c !== undefined) {
+      const on = chosen();
+      // from "all", a click means: train only this one
+      if (!get()) set(new Set([b.dataset.c]));
+      else {
+        if (on.has(b.dataset.c)) on.delete(b.dataset.c);
+        else on.add(b.dataset.c);
+        set(on);
+      }
+    } else if (b.dataset.all !== undefined) set(new Set(ALL_SYMBOLS));
+    else if (b.dataset.only !== undefined) set(new Set(b.dataset.only));
+  });
+  render();
+  open = {
+    close,
+    key(e) {
+      if (e.key === "Escape" || e.key === "Enter") {
+        e.preventDefault();
+        close();
+      } else if (e.key.length === 1 && ALL_SYMBOLS.includes(e.key) && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        [...body.querySelectorAll<HTMLButtonElement>(".char")].find((x) => x.dataset.c === e.key)?.click();
       }
     },
   };

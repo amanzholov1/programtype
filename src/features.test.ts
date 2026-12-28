@@ -149,6 +149,51 @@ describe("drills", () => {
   });
 });
 
+import { ALL_SYMBOLS, keySequence, wrapped } from "./drills";
+
+describe("trainers", () => {
+  const noSkip = (code: string) =>
+    Array.from(buildSkipMask(code, tokenize(code, "go"), true)).every((v) => v === 0);
+
+  it("keys: only the chosen symbols, the group size, each at least twice, no triples", () => {
+    for (const group of [2, 3, 4]) {
+      for (let r = 0; r < 50; r++) {
+        const seq = keySequence("()[]{}<>", group, null);
+        const used = new Set(seq);
+        expect(used.size).toBe(group);
+        for (const c of used) {
+          expect("()[]{}<>").toContain(c);
+          expect(seq.split(c).length - 1).toBeGreaterThanOrEqual(2);
+        }
+        expect(/(.)\1\1/.test(seq)).toBe(false);
+      }
+    }
+  });
+
+  it("keys: is a strict tile drill", () => {
+    const d = makeDrill("keys", { chars: "`~", group: 2 });
+    expect(d.tiles && d.strict).toBe(true);
+    expect(d.code.startsWith("`~`~") || d.code.startsWith("~`~`")).toBe(true);
+  });
+
+  it("wrap: every chosen symbol appears, nothing is skipped", () => {
+    for (let r = 0; r < 30; r++) {
+      const code = wrapped(ALL_SYMBOLS, 5, 46, null);
+      for (const c of ALL_SYMBOLS) expect(code, `missing ${c}`).toContain(c);
+      expect(noSkip(code)).toBe(true);
+      for (const line of code.split("\n")) expect(line).toMatch(/^\S/);
+    }
+    const only = wrapped("~-_=+", 3, 40, null);
+    expect(only.replace(/[a-zA-Z0-9 \n]/g, "")).toMatch(/^[~\-_=+]+$/);
+  });
+
+  it("words: plain sentences, one per line, nothing skipped", () => {
+    const d = makeDrill("words");
+    expect(d.code.split("\n").length).toBe(5);
+    expect(noSkip(d.code)).toBe(true);
+  });
+});
+
 import { recaseSql } from "./sqlcase";
 
 describe("sql keyword case", () => {

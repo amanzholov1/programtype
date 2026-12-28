@@ -2,7 +2,6 @@ import { BACKSPACE, Engine, St, WORD_BACKSPACE, type Change, type InputEvent } f
 import { tokenize } from "./highlight";
 import { playKey } from "./sound";
 import { codeFor } from "./sqlcase";
-import { liveWpm } from "./stats";
 import type { Snippet } from "./snippets";
 import type { Settings } from "./storage";
 
@@ -27,6 +26,8 @@ export class TypingView {
   onFinish: (e: Engine) => void = () => {};
   /** Fired when a non-latin layout is detected (throttled by the caller). */
   onForeignLayout: () => void = () => {};
+  /** After load and every input: what to type next, and whether the input was wrong. */
+  onStep: (error: boolean) => void = () => {};
   replaying = false;
 
   private spans: HTMLElement[] = [];
@@ -44,6 +45,14 @@ export class TypingView {
   private curRow = -1;
   private hereNl: HTMLElement | null = null;
   private ticker = 0;
+  private lastFrame = 0;
+  private shownWpm = 0;
+  private shownAcc = 100;
+  /** digits currently on screen: wpm, acc, seconds */
+  private drawn = [-1, -1, -1];
+  private liveWpmEl = $("live-wpm");
+  private liveAccEl = $("live-acc");
+  private liveTimeEl = $("live-time");
   private idleTimer = 0;
   private idle = true;
   private focused = false;
@@ -57,6 +66,9 @@ export class TypingView {
   private viewport = $("viewport");
   private progress = $("progress");
   private test = $("test");
+  /** keys trainer: big tiles, the current one underlined (no caret) */
+  private tiles = false;
+  private curTile: HTMLElement | null = null;
 
   constructor(private settings: () => Settings) {}
 
@@ -70,7 +82,14 @@ export class TypingView {
 
     const text = codeFor(snippet, s.sqlCase);
     const toks = tokenize(text, snippet.lang);
-    this.engine = new Engine(text, toks, { skipComments: s.skipComments, strict: s.strict });
+    this.engine = new Engine(text, toks, {
+      skipComments: s.skipComments && !snippet.plain,
+      strict: s.strict || !!snippet.strict,
+    });
+    this.tiles = !!snippet.tiles;
+    this.code.classList.toggle("tiles", this.tiles);
+    this.test.classList.toggle("slow", this.tiles);
+    this.curTile = null;
     const skip = this.engine.skip;
 
     // build all markup in one string: fastest way to get ~3k spans on screen
@@ -109,7 +128,7 @@ export class TypingView {
 
     this.extraEl = null;
     this.code.innerHTML = html;
-    this.code.classList.toggle("mono", !s.syntax);
+    this.code.classList.toggle("mono", !s.syntax || !!snippet.plain);
     this.code.classList.toggle("no-ln", !s.lineNumbers);
     retrigger(this.code, "enter-a", "enter-b");
     this.spans = Array.from(this.code.querySelectorAll<HTMLElement>(".c"));
@@ -122,8 +141,19 @@ export class TypingView {
     this.top = 0;
     this.sx = 0;
     this.measure();
-    this.updateLive(performance.now());
+    this.shownWpm = 0;
+    this.shownAcc = 100;
+    this.drawn = [-1, -1, -1];
+    this.updateLive(performance.now(), true);
     this.place(false);
+    this.onStep(false);
+  }
+
+  /** The char to type next: "\b" while wrong chars wait to be deleted, null when done. */
+  get expected(): string | null {
+    const e = this.engine;
+    if (!e || e.done) return null;
+    return e.extras.length ? "\b" : e.text[e.pos];
   }
 
   measure() {
@@ -211,6 +241,7 @@ export class TypingView {
     if (live) this.setFocusMode(true);
 
     this.place(true);
+    this.onStep(ch.error);
     if (eng.done) this.finish();
   }
 
@@ -221,6 +252,7 @@ export class TypingView {
     if (st === St.Ok) cls += eng.wasErr[i] ? " ok fix" : " ok";
     // the expected char waiting behind wrong chars
     else if (i === eng.pos && eng.extras.length) cls += " blocked";
+    if (this.spans[i] === this.curTile) cls += " cur";
     this.spans[i].className = cls;
   }
 
@@ -257,7 +289,12 @@ export class TypingView {
 
   private start() {
     this.test.classList.add("running");
-    this.ticker = window.setInterval(() => this.updateLive(performance.now()), 250);
+    this.lastFrame = performance.now();
+    const frame = (now: number) => {
+      this.updateLive(now);
+      this.ticker = requestAnimationFrame(frame);
+    };
+    this.ticker = requestAnimationFrame(frame);
   }
 
   private finish() {
@@ -268,7 +305,7 @@ export class TypingView {
   }
 
   stop() {
-    clearInterval(this.ticker);
+    cancelAnimationFrame(this.ticker);
     this.ticker = 0;
   }
 
@@ -299,19 +336,45 @@ export class TypingView {
     this.test.classList.remove("replaying");
   }
 
-  private updateLive(now: number) {
+  /**
+   * Live numbers, once per animation frame while running. wpm / accuracy ease
+   * towards their target (no jumps), the clock flips exactly on the second, and
+   * the DOM is only written when a shown digit actually changes.
+   */
+  private updateLive(now: number, snap = false) {
     const e = this.engine;
-    const elapsed = e.started ? now - e.startAt : 0;
-    $("live-wpm").textContent = String(e.started ? liveWpm(e.correct, e.startAt, now) : 0);
+    const elapsed = e.started ? Math.max(0, now - e.startAt) : 0;
+    // the first keystrokes would read as 300 wpm: average over at least 2s
+    const wpm = e.started ? e.correct / 5 / (Math.max(elapsed, 2000) / 60000) : 0;
     const n = e.strokes.length;
-    $("live-acc").textContent = String(n ? Math.floor((e.okStrokes / n) * 100) : 100);
+    const acc = n ? (e.okStrokes / n) * 100 : 100;
+    const dt = Math.min(100, now - this.lastFrame);
+    this.lastFrame = now;
+    // exponential ease, ~0.2s to settle, independent of frame rate
+    const k = snap ? 1 : 1 - Math.exp(-dt / 200);
+    this.shownWpm += (wpm - this.shownWpm) * k;
+    this.shownAcc += (acc - this.shownAcc) * k;
+    const w = Math.round(this.shownWpm);
+    // settled: show the exact floor (100 only when nothing was missed)
+    const a = Math.abs(acc - this.shownAcc) < 0.5 ? Math.floor(acc) : Math.round(this.shownAcc);
     const sec = Math.floor(elapsed / 1000);
-    $("live-time").textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    if (w !== this.drawn[0]) this.liveWpmEl.textContent = String((this.drawn[0] = w));
+    if (a !== this.drawn[1]) this.liveAccEl.textContent = String((this.drawn[1] = a));
+    if (sec !== this.drawn[2]) this.liveTimeEl.textContent = `${Math.floor(sec / 60)}:${String((this.drawn[2] = sec) % 60).padStart(2, "0")}`;
   }
 
   /** Moves caret + scrolls with pure arithmetic: no layout reads per key. */
   private place(animate: boolean) {
     const e = this.engine;
+    if (this.tiles) {
+      const t = this.spans[e.pos] ?? null;
+      if (t !== this.curTile) {
+        this.curTile?.classList.remove("cur");
+        t?.classList.add("cur");
+        this.curTile = t;
+      }
+      return;
+    }
     const pos = Math.min(e.pos, e.text.length);
     const line = this.lineOf[pos];
     // pending wrong chars push the caret (and the line) to the right

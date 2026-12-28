@@ -1,19 +1,31 @@
-import type { DrillKind } from "./drills";
+import type { DrillKind, KeyGroup } from "./drills";
+import type { KbLayout } from "./keyboard";
 import { detectUiLang, type UiLang } from "./i18n";
 import type { SqlCase } from "./sqlcase";
 import type { Lang } from "./snippets";
 
 export type CaretStyle = "line" | "block" | "underline";
 export type SoundKind = "off" | "click" | "thock";
-/** file: whole snippet; fragment: one function/statement; weak: fragments that hit your weak keys */
+/** file: whole snippet; fragment: one function/statement; weak: fragments that hit your weak keys;
+ *  drill: the "train" area (settings.drill picks the trainer) */
 export type Mode = "file" | "fragment" | "weak" | "drill";
+export type CodeMode = Exclude<Mode, "drill">;
 
 export interface Settings {
   theme: string;
+  /** last dark / light theme used: the sun-moon button switches between them */
+  darkTheme: string;
+  lightTheme: string;
   lang: Lang;
   level: 0 | 1 | 2 | 3; // 0 = all
   mode: Mode;
   drill: DrillKind;
+  /** code mode to return to when leaving the train area */
+  codeMode: CodeMode;
+  /** keys trainer: symbols at a time */
+  keysGroup: KeyGroup;
+  /** symbols the trainers use; "" = all */
+  trainChars: string;
   zen: boolean;
   sqlCase: SqlCase;
   font: string;
@@ -27,15 +39,23 @@ export interface Settings {
   fontSize: number;
   lines: number;
   lineNumbers: boolean;
+  /** on-screen keyboard under the code (touch typing) */
+  keyboard: boolean;
+  kbLayout: KbLayout;
   lastSnippet?: string;
 }
 
 export const DEFAULTS: Settings = {
-  theme: "ink",
+  theme: "jetbrains dark",
+  darkTheme: "jetbrains dark",
+  lightTheme: "jetbrains light",
   lang: "go",
   level: 0,
   mode: "file",
-  drill: "symbols",
+  drill: "keys",
+  codeMode: "file",
+  keysGroup: 2,
+  trainChars: "",
   zen: false,
   sqlCase: "upper",
   font: "jetbrains",
@@ -49,6 +69,8 @@ export const DEFAULTS: Settings = {
   fontSize: 24,
   lines: 16,
   lineNumbers: true,
+  keyboard: false,
+  kbLayout: "ansi",
 };
 
 export interface SavedResult {
@@ -78,8 +100,16 @@ function read<T>(key: string, fallback: T): T {
 }
 
 export function loadSettings(): Settings {
-  // first visit: interface language follows the browser
-  return { ...DEFAULTS, uiLang: detectUiLang(), ...read<Partial<Settings>>(K_SETTINGS, {}) };
+  // first visit: interface language and light/dark follow the browser / OS
+  const prefersLight = typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: light)").matches;
+  const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const first = {
+    uiLang: detectUiLang(),
+    theme: prefersLight ? DEFAULTS.lightTheme : DEFAULTS.darkTheme,
+    // ANSI vs ISO can't be detected up front: the first press of the ISO-only key switches it
+    kbLayout: (mac ? "mac-ansi" : "ansi") as KbLayout,
+  };
+  return { ...DEFAULTS, ...first, ...read<Partial<Settings>>(K_SETTINGS, {}) };
 }
 
 export function saveSettings(s: Settings) {
