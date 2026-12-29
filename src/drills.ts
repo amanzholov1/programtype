@@ -1,15 +1,22 @@
 import { loadKeyStats, makeScorer, type Scorer } from "./keystats";
 import type { Snippet } from "./snippets";
+import { SENTENCES } from "./sentences";
+import { nextWord, wordsReady, type WordList } from "./wordlist";
 
 /**
  * Trainers ("train" area of the top bar):
  *   keys    — 2-4 symbols at a time on big tiles, alternating; strict, not about speed
- *   words   — plain English sentences
- *   wrap    — simple words with symbols around them: Today, <we> [will]
+ *   words   — unrelated words from the 1k / 5k / 10k / 15k most common English words,
+ *             optionally leaning on chosen letters
+ *   wrap    — words (same lists) with symbols around them: Today, <we> [will]
+ *   sentences — plain English sentences
  *   symbols / digits / mixed — code-flavoured tokens
  */
-export type DrillKind = "keys" | "words" | "wrap" | "symbols" | "digits" | "mixed";
-export const DRILL_KINDS: DrillKind[] = ["keys", "wrap", "words", "symbols", "digits", "mixed"];
+export type DrillKind = "keys" | "words" | "wrap" | "sentences" | "symbols" | "digits" | "mixed";
+export const DRILL_KINDS: DrillKind[] = ["keys", "words", "wrap", "sentences", "symbols", "digits", "mixed"];
+/** trainers that draw from the word lists */
+export const usesWordList = (k: DrillKind) => k === "words" || k === "wrap";
+export const LETTERS = "abcdefghijklmnopqrstuvwxyz";
 
 /** Every symbol on a US keyboard (no letters / digits / space). */
 export const ALL_SYMBOLS = "`~!@#$%^&*()-_=+[]{}\\|;:'\",.<>/?";
@@ -21,6 +28,10 @@ export interface DrillOpts {
   chars?: string;
   /** keys trainer: how many different symbols at once */
   group?: KeyGroup;
+  /** words / wrap: size of the word list */
+  list?: WordList;
+  /** words: letters to see more often */
+  focus?: string;
 }
 
 // Short code-flavoured drills for the keys that slow programmers down.
@@ -128,8 +139,12 @@ export function makeDrill(kind: DrillKind, opts: DrillOpts = {}, lines = 8, widt
   const sc = sc0.strokes >= 300 ? sc0 : null;
   const base = { id: `drill/${kind}`, lang: "go" as const, title: `${kind} drill`, level: 1 as const, drill: true };
   if (kind === "keys") return { ...base, tags: ["keys"], code: keySequence(chars, opts.group ?? 2, sc), tiles: true, strict: true, plain: true };
-  if (kind === "words") return { ...base, tags: ["words"], code: sentences(5), plain: true };
-  if (kind === "wrap") return { ...base, tags: ["wrap"], code: wrapped(chars, 5, 46, sc), plain: true };
+  // "fallback": the word list was still loading; the app swaps in a real run once it is in
+  const wl = wordsReady() ? [] : ["fallback"];
+  const list = opts.list ?? 1000;
+  if (kind === "words") return { ...base, tags: ["words", ...wl], code: randomWords(list, opts.focus ?? "", 6, 50), plain: true };
+  if (kind === "wrap") return { ...base, tags: ["wrap", ...wl], code: wrapped(chars, 5, 46, sc, list), plain: true };
+  if (kind === "sentences") return { ...base, tags: ["sentences"], code: sentences(5), plain: true };
 
   // code-flavoured tokens; with a symbol selection, only templates that use it
   let tpls = SETS[kind];
@@ -202,60 +217,6 @@ export function keySequence(chars: string, group: number, sc: Scorer | null, len
 
 /* ---------- words: plain sentences ---------- */
 
-// Simple, original sentences: common words, no symbols beyond , . ? '
-const SENTENCES = [
-  "The morning was quiet and the coffee was still warm.",
-  "We walked to the river and sat on the old bench.",
-  "Every small step counts when you learn something new.",
-  "She opened the window and let the cold air in.",
-  "Our team will meet again next week to plan the release.",
-  "He forgot his keys, so he waited for us by the door.",
-  "Good habits are built one day at a time.",
-  "The train was late, but nobody seemed to mind.",
-  "Write the test first, then make it pass.",
-  "Can you send me the notes from the last meeting?",
-  "The cat slept all day in the sun by the window.",
-  "We need more time to finish the new design.",
-  "A clear plan makes hard work feel lighter.",
-  "They built a small house near the edge of the forest.",
-  "Please read the error message before you ask for help.",
-  "The city looks different when it rains at night.",
-  "I like to keep my desk clean and my code simple.",
-  "Most bugs hide in the places you trust the most.",
-  "The children played in the park until it got dark.",
-  "Slow is smooth, and smooth becomes fast over time.",
-  "He reads a few pages every evening before bed.",
-  "The server went down, so we rolled back the change.",
-  "Bring a jacket, the wind is strong near the sea.",
-  "Our new office has a great view of the mountains.",
-  "Short names are fine when the scope is small.",
-  "She drew a map of the town on a piece of paper.",
-  "We should ask the users what they really need.",
-  "The bread was fresh and the soup was hot.",
-  "Take a break when your hands start to feel tired.",
-  "The best tools are the ones you forget you are using.",
-  "It took a while, but the old bike finally works again.",
-  "Look at the keys only when you really have to.",
-  "Three friends shared a long table at the small cafe.",
-  "The report is ready, but the charts need more work.",
-  "Keep your wrists relaxed and your fingers on the home row.",
-  "A good question is often half of the answer.",
-  "The garden is full of flowers this time of year.",
-  "We moved the meeting to Friday at ten.",
-  "Every line of code is a small promise to the next reader.",
-  "The music was loud, so we went outside to talk.",
-  "Learning to type well pays off for the rest of your life.",
-  "The road ahead was long, but the view was worth it.",
-  "Do not rush, accuracy comes first and speed follows.",
-  "Our neighbor grows tomatoes on her tiny balcony.",
-  "Delete the old branch once the change is merged.",
-  "The lights in the hall turned on one by one.",
-  "Why does the build pass on my machine but not on yours?",
-  "Fresh snow covered the streets before anyone woke up.",
-  "The new version is faster and uses less memory.",
-  "Tea or coffee, it is always better with a friend.",
-];
-
 export function sentences(n: number): string {
   const pool = [...SENTENCES];
   const out: string[] = [];
@@ -263,19 +224,29 @@ export function sentences(n: number): string {
   return out.join("\n");
 }
 
-/* ---------- wrap: symbols around simple words ---------- */
+/* ---------- words: unrelated common words ---------- */
 
-const WORDS = (
-  "time day way year work life hand part place case week point home water room money story fact month " +
-  "lot right study book eye job word side kind head house friend hour game line end city name team idea " +
-  "door face car tree road sun moon rain wind fire light code test data file list key value plan note " +
-  "today we will can go see make take come know get give find tell ask use try call keep let begin seem " +
-  "help show hear play run move live hold bring write sit stand lose pay meet " +
-  "good new first last long great little own other old big high small large next early young " +
-  "now then here there soon still just also only very well back up down in out on off over"
-).split(" ");
+/** Lines of random words; with focus letters, words containing them come up more. */
+export function randomWords(list: WordList, focus: string, lines: number, width: number): string {
+  const out: string[] = [];
+  for (let l = 0; l < lines; l++) {
+    const ws: string[] = [];
+    let len = 0;
+    while (len < width) {
+      const x = nextWord(list, focus);
+      ws.push(x);
+      len += x.length + 1;
+    }
+    out.push(ws.join(" "));
+  }
+  return out.join("\n");
+}
 
-const w = () => pick(WORDS);
+/* ---------- wrap: symbols around words ---------- */
+
+// the list wrap draws from (set per run by wrapped())
+let wrapList: WordList = 1000;
+const w = () => nextWord(wrapList);
 const num = () => String(int(1, 99));
 
 /** How each symbol appears around words; pairs bring their partner. */
@@ -318,7 +289,8 @@ const WRAP: Record<string, (() => string)[]> = {
  * Lines of simple words, about half of them wrapped in symbols. Every chosen
  * symbol shows up at least once (shuffled), the rest lean towards weak keys.
  */
-export function wrapped(chars: string, lines: number, width: number, sc: Scorer | null): string {
+export function wrapped(chars: string, lines: number, width: number, sc: Scorer | null, list: WordList = 1000): string {
+  wrapList = list;
   const pool = [...chars];
   const must = [...pool].sort(() => Math.random() - 0.5);
   const token = () => {

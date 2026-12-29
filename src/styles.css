@@ -54,11 +54,28 @@ button {
 
 /* ---------- header ---------- */
 
+/* row 1: logo · code/train · icons; row 2: the current area's options, centered */
 .top {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  grid-template-areas:
+    "logo area . icons"
+    "bar  bar  bar bar";
   align-items: center;
-  gap: 28px;
+  gap: 18px 24px;
   transition: opacity 0.3s ease;
+}
+.logo { grid-area: logo; }
+.area { grid-area: area; }
+.icons { grid-area: icons; }
+.top > .bar {
+  grid-area: bar;
+  justify-self: center;
+  max-width: 100%;
+  /* too long for the window: wrap to a second line, centered, never off-screen */
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 4px;
 }
 
 .logo {
@@ -1357,10 +1374,20 @@ body.focus .replaying .snippet-btn {
     padding: 14px 14px 10px;
   }
   .keys { gap: 6px 18px; }
+  /* phones: logo + icons on top; code/train starts the scrollable options row */
   .top {
-    flex-wrap: wrap;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "logo logo icons"
+      "area bar  bar";
     gap: 12px 8px;
   }
+  .top > .bar {
+    justify-self: stretch;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+  }
+  .area button { padding: 5px 9px; }
   .logo { font-size: 19px; }
   .icons { gap: 0; margin-right: -6px; }
   /* the bar stays usable: it scrolls sideways instead of disappearing */
@@ -1389,6 +1416,15 @@ body.focus .replaying .snippet-btn {
     gap: 6px 14px;
     margin-bottom: 12px;
   }
+  /* long titles wrap as one left-aligned line of text, not a narrow centered column */
+  .snippet-btn {
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    text-align: left;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .snippet-title { flex: 0 1 auto; min-width: 0; }
   .targets,
   .replay-badge { margin: 0; }
   .live { gap: 14px; }
@@ -1591,10 +1627,25 @@ html.light .osk {
 
 /* ---------- code / train switch ---------- */
 
-.bar .area button.on {
+.area {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  background: var(--panel);
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+.area button {
+  padding: 5px 12px;
+  border-radius: 7px;
+  color: var(--sub);
+  white-space: nowrap;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.area button:hover { color: var(--text); }
+.area button.on {
   color: var(--bg);
   background: var(--accent);
-  border-radius: 6px;
 }
 #code-togs { display: contents; }
 
@@ -1759,3 +1810,22 @@ body.zen.focus .zen-exit { opacity: 0.12; }
   /* phones: no hover to reveal it, keep it readable */
   .zen-exit { opacity: 0.7; }
 }
+
+/* ---------- font size on the top bar ---------- */
+
+.fs-step {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.fs-step #fs-val {
+  min-width: 2ch;
+  text-align: center;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.fs-step button small { font-size: 0.75em; margin-left: 1px; }
+#fs-dec { font-size: 0.85em; }
+
+/* priority letters: a wider grid */
+.char-grid.letters { grid-template-columns: repeat(9, 1fr); }

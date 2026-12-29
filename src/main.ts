@@ -1,7 +1,8 @@
 import { applyFont, FONT_SIZES, FONTS } from "./fonts";
 import "./styles.css";
 
-import { DRILL_KINDS, KEY_GROUPS, makeDrill, type DrillKind } from "./drills";
+import { DRILL_KINDS, KEY_GROUPS, makeDrill, usesWordList, type DrillKind } from "./drills";
+import { loadWordList, WORD_LISTS, wordListLabel, type WordList } from "./wordlist";
 import { buildSkipMask, type InputEvent } from "./engine";
 import { fragmentsOf } from "./fragments";
 import { tokenize } from "./highlight";
@@ -57,7 +58,7 @@ interface LastRun {
 let lastRun: LastRun | null = null;
 
 const MODES: CodeMode[] = ["file", "fragment", "weak"];
-const drillOpts = () => ({ chars: settings.trainChars, group: settings.keysGroup });
+const drillOpts = () => ({ chars: settings.trainChars, group: settings.keysGroup, list: settings.wordList, focus: settings.wordFocus });
 /** Leave the train area for the code mode used last. */
 const toCode = (): Partial<Settings> => (settings.mode === "drill" ? { mode: settings.codeMode } : {});
 const modeHint = (m: Mode) => t(`modeHint.${m}`);
@@ -89,6 +90,9 @@ function update(patch: Partial<Settings>) {
   // remember the last theme of each kind for the light/dark toggle
   if (patch.theme) settings[themeOf(patch.theme).light ? "lightTheme" : "darkTheme"] = patch.theme;
   saveSettings(settings);
+  // the UI language is state too: an open modal re-renders right now and must
+  // already speak the new language (the page's own strings follow in redraw)
+  if (prev.uiLang !== settings.uiLang) setUiLang(settings.uiLang);
   // state changes now (open modals read it right away); the page redraw crossfades
   smoothly(() => redraw(prev));
 }
@@ -119,7 +123,11 @@ function redraw(prev: Settings) {
     load(switchMode(prev.mode));
   } else if (
     settings.mode === "drill" &&
-    (prev.drill !== settings.drill || prev.keysGroup !== settings.keysGroup || prev.trainChars !== settings.trainChars)
+    (prev.drill !== settings.drill ||
+      prev.keysGroup !== settings.keysGroup ||
+      prev.trainChars !== settings.trainChars ||
+      prev.wordList !== settings.wordList ||
+      prev.wordFocus !== settings.wordFocus)
   ) {
     load(makeDrill(settings.drill, drillOpts()));
   } else if (prev.lang !== settings.lang || (prev.level !== settings.level && !inPool(current))) {
@@ -191,14 +199,25 @@ function renderBar() {
     .join("");
   for (const id of ["langs", "levels", "modes", "code-togs", "sep-levels"]) $(id).hidden = drill;
   const opts = $("train-opts");
-  opts.hidden = !drill || settings.drill === "words" || settings.drill === "digits";
+  opts.hidden = !drill || settings.drill === "sentences" || settings.drill === "digits";
+  // no options to separate: drop the separator too (no "| |" in the bar)
+  $("sep-modes").hidden = drill && opts.hidden;
   const n = settings.trainChars.length;
   opts.innerHTML =
     (settings.drill === "keys"
       ? KEY_GROUPS.map((g) => `<button data-group="${g}" class="${settings.keysGroup === g ? "on" : ""}">${t("train.group", { n: g })}</button>`).join("") +
         `<span class="sep"></span>`
       : "") +
-    `<button id="train-chars" class="${n ? "on" : ""}">${n ? t("train.chars", { n }) : t("train.charsAll")}</button>`;
+    (usesWordList(settings.drill)
+      ? WORD_LISTS.map(
+          (l) => `<button data-list="${l}" class="${settings.wordList === l ? "on" : ""}" title="${t("train.listHint")}">${wordListLabel(l)}</button>`,
+        ).join("") + `<span class="sep"></span>`
+      : "") +
+    (settings.drill === "words"
+      ? `<button id="train-focus" class="${settings.wordFocus ? "on" : ""}">${
+          settings.wordFocus ? t("train.focus", { chars: escHtml(settings.wordFocus) }) : t("train.focusNone")
+        }</button>`
+      : `<button id="train-chars" class="${n ? "on" : ""}">${n ? t("train.chars", { n }) : t("train.charsAll")}</button>`);
   $("langs").innerHTML = LANGS.map(
     (l) => `<button data-lang="${l}" class="${settings.lang === l && !drill ? "on" : ""}">${LANG_LABEL[l]}</button>`,
   ).join("");
@@ -223,9 +242,11 @@ function renderBar() {
   $("tog-case").hidden = drill || settings.lang !== "sql";
   $("tog-case").textContent = settings.sqlCase === "lower" ? "select" : "SELECT";
   $("tog-case").title = t("bar.case", { mode: settings.sqlCase });
+  $("fs-val").textContent = String(effective().fontSize);
 }
 
-$("bar").addEventListener("click", (e) => {
+// header: the code / train switch and the options bar
+$("top").addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
   if (!b) return;
   if (b.dataset.lang) {
@@ -234,6 +255,10 @@ $("bar").addEventListener("click", (e) => {
   } else if (b.dataset.area) update(b.dataset.area === "train" ? { mode: "drill" } : toCode());
   else if (b.dataset.group) update({ keysGroup: Number(b.dataset.group) as Settings["keysGroup"] });
   else if (b.id === "train-chars") openCharPicker(() => settings.trainChars, (chars) => update({ trainChars: chars }));
+  else if (b.id === "train-focus") openCharPicker(() => settings.wordFocus, (chars) => update({ wordFocus: chars }), "letters");
+  else if (b.dataset.list) update({ wordList: Number(b.dataset.list) as WordList });
+  else if (b.id === "fs-dec") update({ fontSize: stepSize(-1) });
+  else if (b.id === "fs-inc") update({ fontSize: stepSize(1) });
   else if (b.dataset.mode) update({ mode: b.dataset.mode as Mode });
   else if (b.dataset.drill) update({ drill: b.dataset.drill as DrillKind });
   else if (b.dataset.level) update({ level: Number(b.dataset.level) as Settings["level"] });
@@ -340,7 +365,7 @@ function renderTargets() {
     el.textContent = t("test.slow");
     return;
   }
-  if (settings.mode === "drill" && settings.drill === "words") {
+  if (settings.mode === "drill" && settings.drill === "sentences") {
     el.hidden = true;
     return;
   }
@@ -383,6 +408,11 @@ function load(s: Snippet) {
   history.replaceState(null, "", `#${s.id}`);
   view.load(s);
   requestAnimationFrame(fitLines);
+  // built before the word list arrived: swap in a real run as soon as it is in
+  if (s.tags.includes("fallback"))
+    loadWordList().then(() => {
+      if (current === s && !view.engine.started) load(makeDrill(s.id.slice(6) as DrillKind, drillOpts()));
+    });
 }
 
 const restart = () => load(current);

@@ -187,10 +187,81 @@ describe("trainers", () => {
     expect(only.replace(/[a-zA-Z0-9 \n]/g, "")).toMatch(/^[~\-_=+]+$/);
   });
 
-  it("words: plain sentences, one per line, nothing skipped", () => {
-    const d = makeDrill("words");
+  it("sentences: plain sentences, one per line, nothing skipped", () => {
+    const d = makeDrill("sentences");
     expect(d.code.split("\n").length).toBe(5);
     expect(noSkip(d.code)).toBe(true);
+  });
+
+  it("sentences: all ASCII, unique, nothing the caret would skip", () => {
+    expect(SENTENCES.length).toBeGreaterThanOrEqual(490);
+    expect(new Set(SENTENCES).size).toBe(SENTENCES.length);
+    for (const x of SENTENCES) {
+      expect(x, x).toMatch(/^[ -~]+$/);
+      expect(noSkip(x), x).toBe(true);
+    }
+  });
+});
+
+import { SENTENCES } from "./sentences";
+import { loadWordList, nextWord, WORD_LISTS } from "./wordlist";
+
+describe("word lists", () => {
+  it("has 15k unique lowercase words, most frequent first", async () => {
+    const all = await loadWordList();
+    expect(all.length).toBe(15000);
+    expect(new Set(all).size).toBe(15000);
+    expect(all.every((w) => /^[a-z]+$/.test(w))).toBe(true);
+    expect(all.slice(0, 5)).toEqual(["the", "to", "and", "of", "a"]);
+  });
+
+  it("words: draws from the chosen list without early repeats", async () => {
+    const all = await loadWordList();
+    for (const size of WORD_LISTS) {
+      const allowed = new Set(all.slice(0, size));
+      const seen = new Set<string>();
+      for (let i = 0; i < 500; i++) {
+        const w = nextWord(size);
+        expect(allowed.has(w), `${w} in ${size}`).toBe(true);
+        expect(seen.has(w), `${w} repeated`).toBe(false);
+        seen.add(w);
+      }
+    }
+  });
+
+  it("words: every priority letter gets its share, even rare ones in the 1k list", async () => {
+    await loadWordList();
+    const counts: Record<string, number> = { q: 0, w: 0, z: 0, x: 0 };
+    const n = 3000;
+    for (let i = 0; i < n; i++) {
+      const word = nextWord(1000, "qwzx");
+      for (const c of "qzx") if (word.includes(c)) counts[c]++;
+      if (word.includes("w")) counts.w++;
+    }
+    // ~65% focus words split four ways: ~16% each; w also appears in normal words.
+    // rare letters draw from a varied pool, not the 3-10 words the 1k list has
+    const zs = new Set(Array.from({ length: 400 }, () => nextWord(1000, "z")).filter((w) => w.includes("z")));
+    expect(zs.size).toBeGreaterThanOrEqual(50);
+    for (const c of "qzx") expect(counts[c] / n, c).toBeGreaterThan(0.1);
+    expect(counts.w / n).toBeLessThan(0.4);
+  });
+
+  it("words: priority letters come up in about half the words or more", async () => {
+    await loadWordList();
+    const d = makeDrill("words", { list: 5000, focus: "q" });
+    const ws = d.code.split(/\s+/);
+    expect(d.code.split("\n").length).toBe(6);
+    expect(ws.filter((w) => w.includes("q")).length / ws.length).toBeGreaterThan(0.3);
+    expect(d.tags).not.toContain("fallback");
+    expect(Array.from(buildSkipMask(d.code, tokenize(d.code, "go"), true)).every((v) => v === 0)).toBe(true);
+  });
+
+  it("wrap: uses the chosen word list", async () => {
+    const all = await loadWordList();
+    const allowed = new Set(all.slice(0, 1000));
+    const d = makeDrill("wrap", { list: 1000, chars: "[]" });
+    const plain = d.code.toLowerCase().match(/[a-z]+/g)!;
+    expect(plain.every((w) => allowed.has(w) || w === "s")).toBe(true);
   });
 });
 

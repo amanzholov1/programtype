@@ -15,9 +15,11 @@
           <span class="logo-text">program<b>type</b></span>
         </a>
 
+        <!-- code / train: the main switch, next to the logo -->
+        <div class="area" id="area"></div>
+
+        <!-- options of the current area, on their own row -->
         <nav class="bar" id="bar">
-          <div class="group area" id="area"></div>
-          <span class="sep"></span>
           <div class="group" id="langs"></div>
           <span class="sep" id="sep-levels"></span>
           <div class="group" id="levels"></div>
@@ -32,6 +34,12 @@
               <button class="tog" id="tog-case" hidden>SELECT</button>
             </span>
             <button class="tog" id="tog-strict" data-i18n="bar.strict" data-i18n-title="bar.strictHint">strict</button>
+          </div>
+          <span class="sep"></span>
+          <div class="group fs-step" data-i18n-title="bar.fontSize">
+            <button id="fs-dec" data-i18n-title="bar.smaller" aria-label="smaller">A<small>−</small></button>
+            <span id="fs-val">24</span>
+            <button id="fs-inc" data-i18n-title="bar.bigger" aria-label="bigger">A<small>+</small></button>
           </div>
         </nav>
 

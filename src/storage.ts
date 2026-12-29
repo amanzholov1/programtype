@@ -1,4 +1,5 @@
 import type { DrillKind, KeyGroup } from "./drills";
+import type { WordList } from "./wordlist";
 import type { KbLayout } from "./keyboard";
 import { detectUiLang, type UiLang } from "./i18n";
 import type { SqlCase } from "./sqlcase";
@@ -26,6 +27,10 @@ export interface Settings {
   keysGroup: KeyGroup;
   /** symbols the trainers use; "" = all */
   trainChars: string;
+  /** words / wrap trainers: how many of the most common words */
+  wordList: WordList;
+  /** words trainer: letters to see more often; "" = no priority */
+  wordFocus: string;
   zen: boolean;
   sqlCase: SqlCase;
   font: string;
@@ -56,6 +61,8 @@ export const DEFAULTS: Settings = {
   codeMode: "file",
   keysGroup: 2,
   trainChars: "",
+  wordList: 1000,
+  wordFocus: "",
   zen: false,
   sqlCase: "upper",
   font: "jetbrains",

@@ -5,7 +5,7 @@ import { FONT_SIZES, FONTS, LINE_COUNTS, loadAllFontCss } from "./fonts";
 import { t, UI_LANG_LABEL, UI_LANGS } from "./i18n";
 import { THEMES } from "./themes";
 import { KB_LAYOUT_LABEL, KB_LAYOUTS } from "./keyboard";
-import { ALL_SYMBOLS } from "./drills";
+import { ALL_SYMBOLS, LETTERS } from "./drills";
 import { bestMap, type Settings } from "./storage";
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -472,45 +472,61 @@ const CHAR_GROUPS: [key: string, chars: string][] = [
   ["train.special", "~@#$&_|\\"],
 ];
 
-/** Toggle which symbols the trainers use. Typing a symbol toggles it too. */
-export function openCharPicker(get: () => string, onChange: (chars: string) => void) {
+const LETTER_GROUPS: [key: string, chars: string][] = [
+  ["train.vowels", "aeiou"],
+  ["train.rare", "jqxzkv"],
+  ["train.homeRow", "asdfghjkl"],
+  ["train.left", "qwertasdfgzxcvb"],
+  ["train.right", "yuiophjklnm"],
+];
+
+/**
+ * Toggle a set of characters; typing one toggles it too.
+ *   symbols: which symbols the trainers use ("" = all of them)
+ *   letters: which letters the words trainer leans on ("" = no priority)
+ */
+export function openCharPicker(get: () => string, onChange: (chars: string) => void, kind: "symbols" | "letters" = "symbols") {
+  const letters = kind === "letters";
+  const universe = letters ? LETTERS : ALL_SYMBOLS;
+  const groups = letters ? LETTER_GROUPS : CHAR_GROUPS;
   const { modal, close } = mount(`<div class="modal-head"></div><div class="modal-body chars-body"></div>`);
   const head = modal.querySelector(".modal-head") as HTMLElement;
   const body = modal.querySelector(".modal-body") as HTMLElement;
-  // "" means all: show every symbol as on
-  const chosen = () => new Set(get() || ALL_SYMBOLS);
+  // symbols: "" means all, so every symbol shows as on; letters: "" means none
+  const chosen = () => new Set(get() || (letters ? "" : ALL_SYMBOLS));
   const set = (next: Set<string>) => {
-    const s = [...ALL_SYMBOLS].filter((c) => next.has(c)).join("");
-    // all or nothing selected = all (a trainer needs something to train)
-    onChange(s.length === ALL_SYMBOLS.length || !s.length ? "" : s);
+    const s = [...universe].filter((c) => next.has(c)).join("");
+    // symbols: all or nothing = all (a trainer needs something to train)
+    onChange(letters ? s : s.length === universe.length || !s.length ? "" : s);
     render();
   };
   const render = () => {
     const on = chosen();
-    head.textContent = t("train.charsTitle");
+    head.textContent = t(letters ? "train.focusTitle" : "train.charsTitle");
     body.innerHTML = `
-      <div class="char-grid">${[...ALL_SYMBOLS]
+      <div class="char-grid${letters ? " letters" : ""}">${[...universe]
         .map((c) => `<button class="char${on.has(c) ? " on" : ""}" data-c="${esc(c)}">${esc(c)}</button>`)
         .join("")}</div>
       <div class="seg char-groups">
-        <button data-all>${t("train.all")}</button>
-        ${CHAR_GROUPS.map(([k, cs]) => `<button data-only="${esc(cs)}">${t(k as "train.all")} <small>${esc(cs)}</small></button>`).join("")}
+        ${letters ? `<button data-none>${t("train.none")}</button>` : `<button data-all>${t("train.all")}</button>`}
+        ${groups.map(([k, cs]) => `<button data-only="${esc(cs)}">${t(k as "train.all")} <small>${esc(cs)}</small></button>`).join("")}
       </div>
-      <small class="chars-hint">${t("train.charsHint")}</small>`;
+      <small class="chars-hint">${t(letters ? "train.focusHint" : "train.charsHint")}</small>`;
   };
   body.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
     if (!b) return;
     if (b.dataset.c !== undefined) {
       const on = chosen();
-      // from "all", a click means: train only this one
-      if (!get()) set(new Set([b.dataset.c]));
+      // symbols, from "all": a click means train only this one
+      if (!letters && !get()) set(new Set([b.dataset.c]));
       else {
         if (on.has(b.dataset.c)) on.delete(b.dataset.c);
         else on.add(b.dataset.c);
         set(on);
       }
     } else if (b.dataset.all !== undefined) set(new Set(ALL_SYMBOLS));
+    else if (b.dataset.none !== undefined) set(new Set());
     else if (b.dataset.only !== undefined) set(new Set(b.dataset.only));
   });
   render();
@@ -520,9 +536,9 @@ export function openCharPicker(get: () => string, onChange: (chars: string) => v
       if (e.key === "Escape" || e.key === "Enter") {
         e.preventDefault();
         close();
-      } else if (e.key.length === 1 && ALL_SYMBOLS.includes(e.key) && !e.ctrlKey && !e.metaKey) {
+      } else if (e.key.length === 1 && universe.includes(e.key.toLowerCase()) && !e.ctrlKey && !e.metaKey) {
         e.preventDefault();
-        [...body.querySelectorAll<HTMLButtonElement>(".char")].find((x) => x.dataset.c === e.key)?.click();
+        [...body.querySelectorAll<HTMLButtonElement>(".char")].find((x) => x.dataset.c === (letters ? e.key.toLowerCase() : e.key))?.click();
       }
     },
   };

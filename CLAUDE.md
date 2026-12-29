@@ -48,17 +48,31 @@ A failing check blocks the deploy. Commits use the GitHub noreply email (repo-lo
   (gaps > 1.5s ignored). Scorer: 1.0 = your average, smoothed towards the mean. Drives weak mode.
 - Modes (`settings.mode`): file / fragment / weak (top 10 weakest fragments, weighted pick;
   needs 300 recorded keystrokes first) / drill.
+- Header is a grid: row 1 = logo · `#area` (code / train switch) · icons; row 2 = `#bar`, the
+  current area's options, centered, wrapping instead of overflowing. On phones `#area` starts
+  row 2 and the bar scrolls sideways. One click handler on `#top` serves both.
 - Top bar has two areas: **code** (languages, levels, file / fragment / weak) and **train**
   (`settings.mode === "drill"`, trainer in `settings.drill`). Leaving train restores
   `settings.codeMode`.
 - `src/drills.ts` — trainers. `keys`: 2-4 symbols (`settings.keysGroup`) on big tiles
-  (`Snippet.tiles`, always strict, no wpm shown); `words`: plain English sentences (original);
-  `wrap`: simple words with symbols around them, every chosen symbol at least once;
+  (`Snippet.tiles`, always strict, no wpm shown); `words`: unrelated words from the 1k / 5k /
+  10k / 15k most common English words (`settings.wordList`), leaning on `settings.wordFocus`
+  letters; `sentences`: plain sentences (`src/sentences.ts`,
+  original); `wrap`: words from the same lists with symbols around them, every chosen symbol
+  at least once;
   `symbols` / `digits` / `mixed`: code-like tokens. Symbol choice: `settings.trainChars`
   ("" = all 32 of `ALL_SYMBOLS`), picked in `openCharPicker`. Weighted towards weak keys after
   300 keystrokes. Drill ids are `drill/<kind>`; results carry `drill: true`. `Snippet.plain`
   turns off syntax colors and comment skipping.
   Templates must not produce anything the skip mask hides (e.g. `/* */`): a test checks it.
+- `src/wordlist.ts` — `src/words/en.txt` (15k words, most frequent first, CC BY-SA 4.0 from
+  wordfreq, see `src/words/LICENSE.md`; regenerate with `scripts/gen-words.py`) is a lazy
+  chunk. After `#rare` it carries a tail of extra clean words so j / q / x / z have ≥400 words
+  each; the 1k-15k lists never use it. Words are drawn from shuffled decks (no repeat until the
+  list is used up). Priority letters: ~65% of words, split equally between the chosen letters;
+  a letter with <60 words in the chosen list borrows from bigger lists, then the rare tail.
+  A drill built before the list arrives is tagged `fallback` and swapped once it loads.
+- Font size has a stepper on the top bar (`#fs-dec` / `#fs-inc`) besides the settings modal.
 - Input is taken literally (`e.key`): a non-latin layout is an error + toast, never remapped.
 - Engine keeps `events` (raw input log) for replays and `wasErr`/`isFixed` for corrected chars. Replays feed `events` back through the
   same `TypingView.apply` path as live typing.
