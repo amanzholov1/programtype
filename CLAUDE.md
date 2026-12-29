@@ -89,6 +89,8 @@ A failing check blocks the deploy. Commits use the GitHub noreply email (repo-lo
   The settings modal toggles classes in place (re-renders only for a UI-language change).
 - `src/ui.ts` — result screen (SVG chart, trouble keys), picker / settings modals, modal helpers.
 - `src/statsview.ts` — stats modal: overview, progress charts, keyboard heatmap + weak lists.
+  The heatmap draws the user's `settings.kbLayout` from `buildLayout()`; each char's stats go
+  to the key `keyMap()` assigns it (modifiers are drawn without stats).
 - `src/storage.ts` — localStorage: `pt:settings`, `pt:results`, plus `pt:keys` (keystats.ts).
   Runs under 10 strokes or above 300 wpm are not saved.
 - `src/themes.ts` — themes as data, applied as CSS variables. `light: true` marks light themes

@@ -1829,3 +1829,45 @@ body.zen.focus .zen-exit { opacity: 0.12; }
 
 /* priority letters: a wider grid */
 .char-grid.letters { grid-template-columns: repeat(9, 1fr); }
+
+/* ---------- stats heatmap: the user's own keyboard layout ---------- */
+
+.kb.phys {
+  --u: min(52px, calc((100vw - 120px) / 15));
+  --gap: 5px;
+  display: block;
+  width: calc(var(--u) * 15);
+  margin: 0 auto;
+  padding: 6px 0 12px;
+}
+.kb.phys .kb-board {
+  position: relative;
+  height: calc(var(--u) * 5);
+}
+.kb.phys .key {
+  position: absolute;
+  /* width / height come from the inline geometry */
+}
+.kb.phys .key.wide { font-size: 11px; }
+.kb.phys .key.fn {
+  background: color-mix(in srgb, var(--sub) 5%, var(--panel));
+  color: var(--sub);
+  font-size: 10px;
+  place-items: end start;
+  padding: 0 0 6px 8px;
+}
+.kb.phys .key.fn:hover { transform: none; }
+.kb.phys .key.iso-enter {
+  place-items: start end;
+  padding: 8px 8px 0 0;
+  clip-path: polygon(
+    0 0, 100% 0, 100% 100%,
+    calc(var(--u) * 0.25) 100%,
+    calc(var(--u) * 0.25) calc(var(--u) - var(--gap)),
+    0 calc(var(--u) - var(--gap))
+  );
+}
+@media (max-width: 860px) {
+  .kb.phys { --u: calc((100vw - 40px) / 15); --gap: 3px; padding: 6px 0 10px; }
+  .kb.phys .key.fn .kl { display: none; }
+}

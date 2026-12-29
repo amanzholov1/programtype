@@ -1,6 +1,7 @@
 import { avgMs, bigramLabel, errRate, keyLabel, loadKeyStats, makeScorer, type KeyStats, type Stat } from "./keystats";
 import { LANG_LABEL, LANGS, type Lang, type Snippet } from "./snippets";
-import { loadResults, type SavedResult } from "./storage";
+import { loadResults, loadSettings, type SavedResult } from "./storage";
+import { buildLayout, keyMap, type PhysKey } from "./keyboard";
 import { t as tr } from "./i18n";
 import { esc, fmtTime, mount, setModal } from "./ui";
 
@@ -171,13 +172,6 @@ function progress(all: SavedResult[]): string {
       .join("")}</table>`;
 }
 
-const KB: string[][][] = [
-  [["`", "~"], ["1", "!"], ["2", "@"], ["3", "#"], ["4", "$"], ["5", "%"], ["6", "^"], ["7", "&"], ["8", "*"], ["9", "("], ["0", ")"], ["-", "_"], ["=", "+"]],
-  [["q", "Q"], ["w", "W"], ["e", "E"], ["r", "R"], ["t", "T"], ["y", "Y"], ["u", "U"], ["i", "I"], ["o", "O"], ["p", "P"], ["[", "{"], ["]", "}"], ["\\", "|"]],
-  [["a", "A"], ["s", "S"], ["d", "D"], ["f", "F"], ["g", "G"], ["h", "H"], ["j", "J"], ["k", "K"], ["l", "L"], [";", ":"], ["'", '"'], ["\n"]],
-  [["z", "Z"], ["x", "X"], ["c", "C"], ["v", "V"], ["b", "B"], ["n", "N"], ["m", "M"], [",", "<"], [".", ">"], ["/", "?"]],
-  [[" "]],
-];
 
 function sumStats(ks: KeyStats, chars: string[]): Stat {
   const t: Stat = [0, 0, 0, 0];
@@ -193,33 +187,47 @@ function keys(ks: KeyStats): string {
   if (sc.strokes < 50) return `<div class="empty">${tr("st.keysEmpty")}</div>`;
 
   const MIN = 5;
-  const rows = KB.map((row, ri) => {
-    const cells = row.map((chars) => {
-      const s = sumStats(ks, chars);
-      const enough = s[0] >= MIN;
-      let pct = 0;
-      let val = "";
-      if (enough && keyMode === "errors") {
-        const r = errRate(s);
-        // relative to your average: average keys stay neutral
-        pct = Math.min(1, Math.max(0, (r - sc.globalErr) / (sc.globalErr * 3))) * 75;
-        val = `${Math.round(r * 100)}%`;
-      } else if (enough) {
-        const ratio = avgMs(s) / sc.globalMs;
-        pct = Math.min(1, Math.max(0, (ratio - 0.85) / 0.9)) * 75;
-        val = `${Math.round(avgMs(s))}`;
-      }
-      const color = keyMode === "errors" ? "var(--err)" : "var(--num)";
-      const [main, shift] = chars;
-      const cls = main === " " ? "space" : main === "\n" ? "enter" : "";
-      const label = main === " " ? tr("kb.space") : main === "\n" ? tr("kb.enter") : esc(main);
-      const tip = tr("st.tip", { keys: chars.map(keyLabel).join(" "), n: s[0], miss: Math.round(errRate(s) * 100), ms: Math.round(avgMs(s)) });
-      return `<div class="key ${cls} ${enough ? "" : "few"}" title="${esc(tip)}" style="background:color-mix(in srgb, ${color} ${pct.toFixed(0)}%, var(--keybg))">
-        ${shift && !/[A-Z]/.test(shift) ? `<span class="sh">${esc(shift)}</span>` : ""}<span class="kl">${label}</span><span class="kv">${val}</span>
+  // the heatmap is the keyboard the user picked (ANSI / ISO, PC / Mac): every
+  // char's stats land on the physical key that types it (`, ~ on Mac ISO sit
+  // next to left shift; an ISO board's extra \ key gets nothing)
+  const phys = buildLayout(loadSettings().kbLayout);
+  const map = keyMap(phys);
+  const charsOf = new Map<PhysKey, string[]>();
+  for (const [c, tgt] of map) if (c !== "\b") charsOf.set(tgt.key, [...(charsOf.get(tgt.key) ?? []), c]);
+
+  const cells = phys.map((k) => {
+    const pos = `left:calc(var(--u) * ${k.x});top:calc(var(--u) * ${k.y});width:calc(var(--u) * ${k.w} - var(--gap));height:calc(var(--u) * ${k.h ?? 1} - var(--gap))`;
+    const chars = charsOf.get(k) ?? [];
+    const iso = k.iso ? " iso-enter" : "";
+    // modifiers and function keys: drawn for orientation, no stats
+    if (!chars.length) {
+      const label = k.code === "Space" ? tr("kb.space") : k.label ?? k.base ?? "";
+      return `<div class="key fn${iso}" style="${pos}"><span class="kl">${esc(label)}</span></div>`;
+    }
+    const s = sumStats(ks, chars);
+    const enough = s[0] >= MIN;
+    let pct = 0;
+    let val = "";
+    if (enough && keyMode === "errors") {
+      const r = errRate(s);
+      // relative to your average: average keys stay neutral
+      pct = Math.min(1, Math.max(0, (r - sc.globalErr) / (sc.globalErr * 3))) * 75;
+      val = `${Math.round(r * 100)}%`;
+    } else if (enough) {
+      const ratio = avgMs(s) / sc.globalMs;
+      pct = Math.min(1, Math.max(0, (ratio - 0.85) / 0.9)) * 75;
+      val = `${Math.round(avgMs(s))}`;
+    }
+    const color = keyMode === "errors" ? "var(--err)" : "var(--num)";
+    const wide = k.code === "Space" || k.code === "Enter";
+    const label = k.code === "Space" ? tr("kb.space") : k.code === "Enter" ? tr("kb.enter") : esc(k.base!);
+    const tip = tr("st.tip", { keys: chars.map(keyLabel).join(" "), n: s[0], miss: Math.round(errRate(s) * 100), ms: Math.round(avgMs(s)) });
+    const shift = k.shift && !/[A-Z]/.test(k.shift) ? `<span class="sh">${esc(k.shift)}</span>` : "";
+    return `<div class="key${wide ? " wide" : ""}${iso} ${enough ? "" : "few"}" title="${esc(tip)}" style="${pos};background:color-mix(in srgb, ${color} ${pct.toFixed(0)}%, var(--keybg))">
+        ${shift}<span class="kl">${label}</span><span class="kv">${val}</span>
       </div>`;
-    });
-    return `<div class="kb-row r${ri}">${cells.join("")}</div>`;
-  }).join("");
+  });
+  const rows = `<div class="kb-board">${cells.join("")}</div>`;
 
   const list = (title: string, entries: [string, Stat][], fmt: (s: Stat) => string, lbl = keyLabel) =>
     `<div class="klist"><div class="section-title">${title}</div>${
@@ -237,7 +245,7 @@ function keys(ks: KeyStats): string {
       <div class="seg"><button data-km="errors" class="${keyMode === "errors" ? "on" : ""}">${tr("st.misses")}</button><button data-km="speed" class="${keyMode === "speed" ? "on" : ""}">${tr("st.speed")}</button></div>
       <span class="hint">${tr(keyMode === "errors" ? "st.missesHint" : "st.speedHint")} · ${tr("st.hover")}</span>
     </div>
-    <div class="kb">${rows}</div>
+    <div class="kb phys">${rows}</div>
     <div class="klists">
       ${list(tr("st.mostMissed"), top(ks.chars, 10, errRate), (s) => `${(errRate(s) * 100).toFixed(1)}%`)}
       ${list(tr("st.slowest"), top(ks.chars, 10, avgMs), (s) => `${Math.round(avgMs(s))} ms`)}
