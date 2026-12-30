@@ -120,6 +120,28 @@ describe("engine", () => {
     expect(e.isFixed(1)).toBe(false);
     expect(e.done).toBe(true);
   });
+
+  it("a run of wrong keys marks every char it stood over as fixed", () => {
+    const e = make("ab cdef\ngh");
+    typeAll(e, "a");
+    typeAll(e, "xyz"); // 3 wrong in a row over "b c"
+    for (let k = 0; k < 3; k++) e.backspace(false);
+    typeAll(e, "b cdef\ngh");
+    expect([1, 2, 3].map((i) => e.isFixed(i))).toEqual([true, true, true]);
+    expect(e.isFixed(4)).toBe(false);
+    expect(e.isFixed(0)).toBe(false);
+  });
+
+  it("a wrong run never marks past the end of the line", () => {
+    const e = make("ab\ncd");
+    typeAll(e, "a");
+    typeAll(e, "xyzw");
+    for (let k = 0; k < 4; k++) e.backspace(false);
+    typeAll(e, "b\ncd");
+    expect(e.isFixed(1)).toBe(true);
+    expect(e.isFixed(3)).toBe(false);
+    expect(e.isFixed(4)).toBe(false);
+  });
 });
 
 describe("highlight", () => {

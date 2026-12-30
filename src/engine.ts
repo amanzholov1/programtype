@@ -136,6 +136,20 @@ export class Engine {
     return this.state[i] === St.Ok && this.wasErr[i] === 1;
   }
 
+  /**
+   * The k-th wrong char in a row stands where the k-th char from the caret
+   * should be: that char counts as missed too, so it shows as "fixed" once
+   * typed right (not only the first one of the run).
+   */
+  private markSlot(k: number) {
+    let j = this.pos;
+    while (k-- > 0) {
+      if (j >= this.text.length || this.text[j] === "\n") return;
+      j = this.next(j + 1);
+    }
+    if (j < this.text.length && this.text[j] !== "\n") this.wasErr[j] = 1;
+  }
+
   private set(i: number, s: St) {
     if (this.state[i] === St.Ok) this.correct--;
     if (s === St.Ok) this.correct++;
@@ -155,6 +169,7 @@ export class Engine {
     if (this.extras.length) {
       this.strokes.push({ t, ok: false, exp: expected, cascade: true });
       if (ch === "\n" || this.extras.length >= MAX_EXTRAS) return { changed: [], error: true, flash: i };
+      this.markSlot(this.extras.length);
       this.extras.push(ch);
       return { changed: [], error: true, extras: true };
     }

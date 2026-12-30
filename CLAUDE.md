@@ -35,7 +35,8 @@ A failing check blocks the deploy. Commits use the GitHub noreply email (repo-lo
   Rules: only Enter leaves a line; Enter mid-line never advances. A wrong key is inserted as an
   "extra" in front of the expected char (line shifts right, max 12); while extras are pending
   every key is an extra (`cascade` stroke, ignored by key stats) until backspaced.
-  Strict mode never inserts: the wrong key only flashes.
+  Strict mode never inserts: the wrong key only flashes. The k-th extra of a run marks the k-th
+  char from the caret (same line) as missed, so the whole run shows yellow ("fixed") once retyped.
 - `src/highlight.ts` — tiny per-language regex tokenizer → one token kind per char.
 - `src/typing.ts` — renders spans once per snippet, then only re-classes changed spans.
   Caret/scroll positions are arithmetic (col × char width, line × line height); never read

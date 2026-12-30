@@ -113,7 +113,7 @@ describe("corrections and replay log", () => {
     e.input("a", 3);
     expect(e.isFixed(0)).toBe(true);
     e.input("b", 4);
-    expect(e.isFixed(1)).toBe(false);
+    expect(e.isFixed(1)).toBe(true); // the 2nd wrong key stood over "b"
   });
 
   it("logs every input for replay, and replaying it reproduces the run", () => {
