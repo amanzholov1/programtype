@@ -85,6 +85,8 @@ A failing check blocks the deploy. Commits use the GitHub noreply email (repo-lo
   target, wpm averages over ≥2s (no opening spike), the clock flips exactly on the second, and
   the DOM is written only when a shown digit changes. On-screen keyboard skips DOM work when the
   next key / finger hint is unchanged; keys are `contain`-ed and only `transform` transitions.
+- Caret glide (`settings.smoothCaret`: off / fast / medium / slow = 0 / 85 / 110 / 150 ms, soft
+  in-out like monkeytype): fast typing reads as one continuous slide. Old boolean saves migrate.
 - Smoothness: `update()` changes state synchronously, then `smoothly()` redraws inside a View
   Transition (crossfade), except mid-run or with reduced motion. Modals animate out (`.closing`).
   The settings modal toggles classes in place (re-renders only for a UI-language change).

@@ -6,7 +6,7 @@ import { t, UI_LANG_LABEL, UI_LANGS } from "./i18n";
 import { THEMES } from "./themes";
 import { KB_LAYOUT_LABEL, KB_LAYOUTS } from "./keyboard";
 import { ALL_SYMBOLS, LETTERS } from "./drills";
-import { bestMap, type Settings } from "./storage";
+import { bestMap, CARET_GLIDES, type Settings } from "./storage";
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -383,7 +383,7 @@ export function openSettings(get: () => Settings, onChange: (patch: Partial<Sett
       { key: "strict", label: t("set.strict"), hint: t("set.strictHint"), opts: onOff },
       { key: "sqlCase", label: t("set.sqlCase"), hint: t("set.sqlCaseHint"), opts: [["UPPER", "upper"], ["lower", "lower"]] },
       { key: "caret", label: t("set.caret"), opts: (["line", "block", "underline"] as const).map((c) => [t(`opt.${c}`), c]) },
-      { key: "smoothCaret", label: t("set.smoothCaret"), opts: onOff },
+      { key: "smoothCaret", label: t("set.smoothCaret"), opts: CARET_GLIDES.map((g) => [t(`opt.${g}`), g]) },
       { key: "sound", label: t("set.sound"), opts: (["off", "click", "thock"] as const).map((c) => [t(`opt.${c}`), c]) },
       { key: "lineNumbers", label: t("set.lineNumbers"), opts: onOff },
       { key: "keyboard", label: t("set.keyboard"), hint: t("set.keyboardHint"), opts: onOff },

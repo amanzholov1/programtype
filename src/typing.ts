@@ -3,7 +3,7 @@ import { tokenize } from "./highlight";
 import { playKey } from "./sound";
 import { codeFor } from "./sqlcase";
 import type { Snippet } from "./snippets";
-import type { Settings } from "./storage";
+import { CARET_MS, type Settings } from "./storage";
 
 const $ = (id: string) => document.getElementById(id)!;
 
@@ -134,7 +134,8 @@ export class TypingView {
     this.spans = Array.from(this.code.querySelectorAll<HTMLElement>(".c"));
     this.rows = Array.from(this.code.querySelectorAll<HTMLElement>(".row"));
 
-    this.caret.className = `caret idle ${s.caret}${s.smoothCaret ? " smooth" : ""}`;
+    this.caret.className = `caret idle ${s.caret}${s.smoothCaret !== "off" ? " smooth" : ""}`;
+    this.caret.style.setProperty("--glide", `${CARET_MS[s.smoothCaret]}ms`);
     this.idle = true;
     this.curRow = -1;
     this.hereNl = null;
@@ -385,7 +386,7 @@ export class TypingView {
     if (e.done) this.caret.classList.add("hidden");
     if (!animate) this.caret.classList.remove("smooth");
     this.caret.style.transform = `translate(${x}px, ${y}px)`;
-    if (!animate && this.settings().smoothCaret) {
+    if (!animate && this.settings().smoothCaret !== "off") {
       requestAnimationFrame(() => this.caret.classList.add("smooth"));
     }
 

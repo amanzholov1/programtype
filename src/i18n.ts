@@ -161,6 +161,9 @@ const en = {
   "opt.line": "line",
   "opt.block": "block",
   "opt.underline": "underline",
+  "opt.fast": "fast",
+  "opt.medium": "medium",
+  "opt.slow": "slow",
   "opt.click": "click",
   "opt.thock": "thock",
 
@@ -405,6 +408,9 @@ const ru: Record<Key, string> = {
   "opt.line": "линия",
   "opt.block": "блок",
   "opt.underline": "подчёркивание",
+  "opt.fast": "быстро",
+  "opt.medium": "средне",
+  "opt.slow": "медленно",
   "opt.click": "клик",
   "opt.thock": "глухой",
 
@@ -645,6 +651,9 @@ const kk: Record<Key, string> = {
   "opt.line": "сызық",
   "opt.block": "блок",
   "opt.underline": "асты сызылған",
+  "opt.fast": "жылдам",
+  "opt.medium": "орташа",
+  "opt.slow": "баяу",
   "opt.click": "шерту",
   "opt.thock": "тұйық",
 

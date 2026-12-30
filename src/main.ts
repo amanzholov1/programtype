@@ -21,7 +21,7 @@ import {
 import { allSnippets, displayTitle, LANG_LABEL, LANGS, type Snippet } from "./snippets";
 import { codeFor, recaseSql } from "./sqlcase";
 import { computeResult, type Result } from "./stats";
-import { bestFor, DEFAULTS, loadSettings, saveResult, saveSettings, type CodeMode, type Mode, type Settings } from "./storage";
+import { bestFor, CARET_GLIDES, DEFAULTS, loadSettings, saveResult, saveSettings, type CodeMode, type Mode, type Settings } from "./storage";
 import { openStats } from "./statsview";
 import { applyTheme, themeOf, THEMES } from "./themes";
 import { isTouch, setupIme } from "./ime";
@@ -566,13 +566,14 @@ function commands(): Command[] {
     { label: t("cmd.sqlLower"), active: settings.sqlCase === "lower", run: () => update({ sqlCase: "lower" }) },
     { label: t("cmd.sqlUpper"), active: settings.sqlCase === "upper", run: () => update({ sqlCase: "upper" }) },
     { label: t("cmd.syntax"), hint: onOff(settings.syntax), run: () => update({ syntax: !settings.syntax }) },
-    { label: t("cmd.smoothCaret"), hint: onOff(settings.smoothCaret), run: () => update({ smoothCaret: !settings.smoothCaret }) },
     { label: t("cmd.lineNumbers"), hint: onOff(settings.lineNumbers), run: () => update({ lineNumbers: !settings.lineNumbers }) },
     { label: t("cmd.bigger"), hint: `${settings.fontSize}px`, run: () => update({ fontSize: stepSize(1) }) },
     { label: t("cmd.smaller"), hint: `${settings.fontSize}px`, run: () => update({ fontSize: stepSize(-1) }) },
   );
   for (const snd of ["off", "click", "thock"] as const)
     c.push({ label: `${t("cmd.sound")}: ${t(`opt.${snd}`)}`, active: settings.sound === snd, run: () => update({ sound: snd }) });
+  for (const g of CARET_GLIDES)
+    c.push({ label: `${t("cmd.smoothCaret")}: ${t(`opt.${g}`)}`, active: settings.smoothCaret === g, run: () => update({ smoothCaret: g }) });
   for (const car of ["line", "block", "underline"] as const)
     c.push({ label: `${t("cmd.caret")}: ${t(`opt.${car}`)}`, active: settings.caret === car, run: () => update({ caret: car }) });
   c.push({ label: t("cmd.toggleTheme"), hint: themeOf(settings.theme).light ? t("opt.dark") : t("opt.light"), run: toggleTheme });

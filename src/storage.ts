@@ -6,6 +6,10 @@ import type { SqlCase } from "./sqlcase";
 import type { Lang } from "./snippets";
 
 export type CaretStyle = "line" | "block" | "underline";
+/** Caret glide between chars (monkeytype-like): off / 85 / 110 / 150 ms. */
+export type CaretGlide = "off" | "fast" | "medium" | "slow";
+export const CARET_GLIDES: CaretGlide[] = ["off", "fast", "medium", "slow"];
+export const CARET_MS: Record<CaretGlide, number> = { off: 0, fast: 85, medium: 110, slow: 150 };
 export type SoundKind = "off" | "click" | "thock";
 /** file: whole snippet; fragment: one function/statement; weak: fragments that hit your weak keys;
  *  drill: the "train" area (settings.drill picks the trainer) */
@@ -39,7 +43,7 @@ export interface Settings {
   strict: boolean;
   syntax: boolean;
   caret: CaretStyle;
-  smoothCaret: boolean;
+  smoothCaret: CaretGlide;
   sound: SoundKind;
   fontSize: number;
   lines: number;
@@ -71,7 +75,7 @@ export const DEFAULTS: Settings = {
   strict: false,
   syntax: true,
   caret: "line",
-  smoothCaret: true,
+  smoothCaret: "medium",
   sound: "off",
   fontSize: 24,
   lines: 16,
@@ -116,7 +120,11 @@ export function loadSettings(): Settings {
     // ANSI vs ISO can't be detected up front: the first press of the ISO-only key switches it
     kbLayout: (mac ? "mac-ansi" : "ansi") as KbLayout,
   };
-  return { ...DEFAULTS, ...first, ...read<Partial<Settings>>(K_SETTINGS, {}) };
+  const s = { ...DEFAULTS, ...first, ...read<Partial<Settings>>(K_SETTINGS, {}) };
+  // older saves kept smooth caret as a boolean
+  const g = s.smoothCaret as unknown;
+  if (typeof g === "boolean" || !CARET_GLIDES.includes(g as CaretGlide)) s.smoothCaret = g === false ? "off" : "medium";
+  return s;
 }
 
 export function saveSettings(s: Settings) {
